@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 264" width="1120" height="264" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">Android Call Agent 4-stage architecture</title>
-  <desc id="arch-desc">Caller connects via VoLTE and SMS/LMS/RCS to a Rooted Samsung Android 12-14 device (:18765/:18766), bridged over USB ADB or LAN token to Python CallGateway (AEC3, Policy, SQLite, SmsResponder), and routed over LiveKit WebRTC and stdio to AgentWorker and MCP Server.</desc>
+  <desc id="arch-desc">Caller connects via VoLTE and SMS/LMS/RCS to a Rooted Samsung Android 12-14 device (:18765/:18766), bridged over Wi-Fi LAN with shared token auth (or optional USB ADB) to Python CallGateway (AEC3, Policy, SQLite, SmsResponder), and routed over LiveKit WebRTC and stdio to AgentWorker and MCP Server.</desc>
   <style>
     svg {
       --bg: #ffffff;
@@ -65,8 +65,8 @@
 
   <!-- Connector 2 -> 3 -->
   <line x1="546" y1="132" x2="588" y2="132" class="link-line" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
-  <text x="567" y="108" text-anchor="middle" class="link-label">USB ADB</text>
-  <text x="567" y="158" text-anchor="middle" class="link-label">LAN Token</text>
+  <text x="567" y="108" text-anchor="middle" class="link-label">Wi-Fi LAN · Token</text>
+  <text x="567" y="158" text-anchor="middle" class="link-label">(opt. USB ADB)</text>
 
   <!-- Node 3 -->
   <rect x="596" y="42" width="236" height="180" rx="10" class="card"/>

@@ -162,14 +162,14 @@
 
   <div class="kicker">Android Call Agent · v1.0 Starter · 설치·운영 가이드</div>
   <h1>루팅된 삼성 폰과 LiveKit으로<br>한국어 AI 전화·문자 시스템 구축하기</h1>
-  <p class="sub">별도 VoIP SIP 트렁크 없이 실제 유심이 꽂힌 삼성 Android(12~14, Magisk) 기기를 오디오·통신 브리지로 쓰고, 5분 USB 테스트부터 24시간 무선 운영·업종별 <code>persona</code>·외부 예약 API·FAQ까지 순서대로 안내합니다.</p>
+  <p class="sub">별도 VoIP SIP 트렁크나 상시 USB 케이블 없이 실제 유심이 꽂힌 삼성 Android(12~14, Magisk) 기기를 Wi-Fi 무선 브리지로 쓰고, 5분 무선 빠른 시작부터 24시간 LXC 운영·업종별 <code>persona</code>·외부 예약 API·FAQ까지 순서대로 안내합니다.</p>
 
   <nav class="toc" aria-label="목차">
     <div class="toc-label">목차 (8개 장)</div>
     <ul>
       <li><a href="#c1">1. 쉬운 아키텍처 이해</a></li>
       <li><a href="#c2">2. 기기·SDK 사전 준비</a></li>
-      <li><a href="#c3">3. 5분 USB 빠른 시작</a></li>
+      <li><a href="#c3">3. 5분 빠른 시작 (무선 기본 · USB 선택)</a></li>
       <li><a href="#c4">4. 업종별 persona 설정</a></li>
       <li><a href="#c5">5. 한국 통신사 SMS/LMS/RCS 내부 구조</a></li>
       <li><a href="#c6">6. 24시간 무선 LXC + Magisk 운영</a></li>
@@ -179,12 +179,32 @@
   </nav>
 
   <h2 id="c1"><span class="num">1</span>쉬운 아키텍처 이해</h2>
-  <p class="h2-sub">전용 전화선을 따로 개통하지 않고, 내 삼성 스마트폰을 통화·문자 어댑터로 씁니다.</p>
+  <p class="h2-sub">한국의 비사업자 SIP 제약과 "서버 두뇌 + Wi-Fi 삼성폰" 구조를 10초 만에 이해합니다.</p>
   <div class="hero-analogy">
-    <div class="tag">핵심 구조</div>
-    <h3>스마트폰은 통신사 연결만 맡고,<br>판단·대화·기록은 서버(PC/LXC)가 맡습니다.</h3>
-    <p>일반적인 AI 콜봇은 통신사 SIP 트렁크와 별도 번호 계약이 필요합니다. 반대로 Android Call Agent는 <span class="hl">실제 유심이 들어 있는 루팅된 삼성 기기</span>에 가벼운 루트 데몬(<code>flip4-bridge.dex</code>)을 띄워, VoLTE 음성과 문자를 PC/Linux의 Python 게이트웨이로 그대로 전달합니다.</p>
-    <p>게이트웨이(<code>CallGateway</code>)는 수신 허용 여부를 검사하고 WebRTC AEC3로 에코를 제거한 뒤 LiveKit 방으로 오디오를 보냅니다. 그러면 <code>AgentWorker</code>가 한국어로 대화를 진행하고, 통화가 끝나면 로컬 SQLite(<code>data/calls.db</code>)에 전문과 요약을 저장합니다.</p>
+    <div class="tag">왜 삼성 폰을 쓰나요?</div>
+    <h3>한국에서는 사업자 없이 SIP 트렁크를 받을 수 없어,<br>서버에 AI 두뇌를 두고 Wi-Fi 삼성폰을 실제 회선으로 씁니다.</h3>
+    <p>한국에서는 개인이나 소규모 팀이 통신사 <strong>SIP 트렁크(인터넷전화 회선)를 사업자 계약 없이 직접 발급받는 것이 사실상 불가능</strong>합니다. 그래서 Twilio·SIP 기반 해외 AI 음성 에이전트 예제를 한국 번호에 바로 붙이기 어렵습니다. Android Call Agent는 <span class="hl">실제 유심이 들어 있는 루팅된 삼성 스마트폰</span>을 Wi-Fi 전화 회선으로 연결해 이 제약을 우회합니다.</p>
+    <p><strong>서버(PC·Linux·Proxmox LXC)에 AI 에이전트 두뇌를 띄우고, 같은 Wi-Fi에 연결한 삼성 스마트폰의 실제 <code>010</code> 번호로 전화를 걸고·받고·문자(SMS/LMS/RCS)까지 자동 응대</strong>합니다. 상시 운영 중에는 USB 케이블 연결이 필요 없으며, 통화 상대방은 평소와 똑같이 일반 휴대폰 번호로 전화·문자를 주고받습니다.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">멀티 폰 운영 · 서버 1대 + 여러 대의 스마트폰</div>
+    <h3>폰마다 <code>--config</code> 파일을 나누어 번호별 AI 수·발신 동시 운영</h3>
+    <p>단일 프로세스가 여러 폰을 묶는 멀티플렉서가 아니라, <strong>폰마다 설정 파일(<code>--config phone-a.yaml</code>, <code>--config phone-b.yaml</code>)을 나누어 <code>gateway</code> / <code>agent</code> 프로세스 쌍을 1:1로 실행</strong>합니다. 예를 들어 1번 폰은 사무실·매장 상담 안내, 2번 폰은 예약·취소 전용, 3번 폰은 개인 비서 발신용처럼 번호마다 역할과 성격을 완전히 분리할 수 있습니다.</p>
+    <div class="codeblock">
+      <div class="cb-head">폰별 설정 파일에서 분리하는 5가지 항목</div>
+      <pre><code># phone-a.yaml (1번 폰: 상담 안내)  |  phone-b.yaml (2번 폰: 예약·취소)
+bridge.host: "192.168.0.101"        |  bridge.host: "192.168.0.102"
+gateway.port: 18780                 |  gateway.port: 18781
+gateway.agent_name: "agent-phone-a" |  gateway.agent_name: "agent-phone-b"
+gateway.db_path: "data/phone-a.db"  |  gateway.db_path: "data/phone-b.db"
+persona: { ...상담 안내... }         |  persona: { ...예약·취소... }
+
+# 각 폰 인스턴스 실행 (1:1 프로세스 쌍)
+uv run flip4-call-agent --config phone-a.yaml agent --mode start
+uv run flip4-call-agent --config phone-a.yaml gateway
+uv run flip4-call-agent --config phone-b.yaml agent --mode start
+uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
+    </div>
   </div>
   <figure class="svg">
     <img src="assets/architecture.svg" width="1120" height="264" alt="발신자, 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server 4단계 흐름도">
@@ -229,7 +249,7 @@
   <h3>2.1 단말 요구사항</h3>
   <ul>
     <li><strong>루팅된 삼성 Android 12~14 기기:</strong> One UI 환경 권장, Magisk 루트 권한 필수 (Galaxy Z Flip 4 실기기 검증 완료).</li>
-    <li><strong>개발자 옵션 &amp; ADB:</strong> USB 디버깅 ON, Magisk 앱에서 <code>shell</code>(ADB) 또는 <code>root</code> 요청 허용.</li>
+    <li><strong>개발자 옵션 &amp; ADB:</strong> <strong>무선 디버깅(Wireless Debugging)</strong> ON(또는 선택적 USB 디버깅 ON), Magisk 앱에서 <code>shell</code>(ADB) 또는 <code>root</code> 요청 허용.</li>
     <li><strong>개통 유심:</strong> 음성 통화·문자 발수신이 가능한 유심 (VoLTE 활성화 권장).</li>
   </ul>
   <h3>2.2 호스트(PC / Mac / Linux) 요구사항</h3>
@@ -241,35 +261,41 @@
     <li><strong>(선택) Cartesia 계정:</strong> <code>voice_pipeline.mode: pipeline</code>에서 직접 <code>cartesia</code> STT/TTS를 쓸 때만 <code>CARTESIA_API_KEY</code>, <code>CARTESIA_VOICE_ID</code> 필요.</li>
   </ul>
 
-  <h2 id="c3"><span class="num">3</span>5분 USB 빠른 시작</h2>
-  <p class="h2-sub"><code>.env</code>와 <code>config.yaml</code>을 만든 뒤 브리지 빌드·검증·워커 실행 순으로 진행합니다.</p>
+  <h2 id="c3"><span class="num">3</span>5분 빠른 시작 (무선 기본 · USB 선택)</h2>
+  <p class="h2-sub"><code>.env</code>와 <code>config.yaml</code>을 만든 뒤 무선 디버깅(<code>adb connect</code>)으로 배포하고 워커·게이트웨이를 실행합니다.</p>
   <div class="codeblock">
     <div class="cb-head">.env 필수 항목 예시</div>
     <pre><code>LIVEKIT_URL=wss://&lt;YOUR_PROJECT&gt;.livekit.cloud
 LIVEKIT_API_KEY=&lt;YOUR_LIVEKIT_API_KEY&gt;
 LIVEKIT_API_SECRET=&lt;YOUR_LIVEKIT_API_SECRET&gt;
-FLIP4_ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code></pre>
+BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
+# 선택(초기 ADB 배포용): FLIP4_ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code></pre>
     <div class="cb-foot">환경변수 우선순위: 프로세스 환경변수 &gt; 프로젝트 루트 .env &gt; LIVEKIT_ENV_FILE (~/.config/android-call-agent/livekit.env)</div>
   </div>
   <div class="danger">
     <div class="label">첫 테스트 필수 규칙</div>
     <div class="name">처음부터 <code>mode: all</code>을 켜지 마세요</div>
-    <p><code>config.example.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 첫 실기기 테스트 때는 <code>whitelist</code>로 바꾸고 <code>allowlist</code>에 본인 테스트 번호 1개만 넣어 검증한 뒤 운영 모드로 전환하세요.</p>
+    <p><code>config.example.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 무선 기본 구성을 위해 <code>bridge.host</code>에 단말 Wi-Fi IP를 넣고 <code>bridge.auto_adb_forward: false</code>를 유지한 뒤, 첫 테스트 때는 <code>whitelist</code>에 본인 테스트 번호 1개만 등록해 검증하세요.</p>
   </div>
   <div class="codecard">
-    <div class="cc-head">빌드 · 배포 · 실행 명령어</div>
+    <div class="cc-head">빌드 · 무선 배포 · 실행 명령어 (USB 불필요)</div>
     <div class="cc-line"><code>cp .env.example .env &amp;&amp; cp config.example.yaml config.yaml</code><span class="cc-note">환경변수·설정 템플릿 복사 (.gitignore에 포함되어 커밋되지 않음)</span></div>
     <div class="cc-line"><code>uv sync</code><span class="cc-note">Python 가상환경(.venv)과 의존성 설치</span></div>
-    <div class="cc-line"><code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code><span class="cc-note">adb devices로 확인한 대상 기기 시리얼 지정 (Linux는 ANDROID_JAR, D8_BIN 함께 지정 가능)</span></div>
-    <div class="cc-line"><code>bash android-bridge/scripts/build_and_deploy.sh</code><span class="cc-note">Java 컴파일(javac 11) → d8 변환 → /data/local/tmp/flip4-bridge.dex 푸시 → root 데몬 기동 → adb forward</span></div>
-    <div class="cc-line"><code>bash android-bridge/scripts/verify_bridge.sh</code><span class="cc-note">비통화 상태에서 /health, Telephony 장치, /audio/probe, WS /events, TCP CTRL_PING 일괄 검증</span></div>
+    <div class="cc-line"><code>adb pair &lt;PHONE_WIFI_IP&gt;:&lt;PAIR_PORT&gt; &amp;&amp; adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code><span class="cc-note">Android 12~14 무선 디버깅으로 연결 (USB 케이블 불필요)</span></div>
+    <div class="cc-line"><code>TOKEN="$(openssl rand -hex 32)" &amp;&amp; adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"</code><span class="cc-note">64자 hex 공유 토큰 생성 및 단말 저장 (.env의 BRIDGE_AUTH_TOKEN과 동일 값 사용)</span></div>
+    <div class="cc-line"><code>export ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" BRIDGE_BIND_HOST="&lt;PHONE_WIFI_IP&gt;" BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"</code><span class="cc-note">무선 ADB 타깃 및 LAN 바인딩·토큰 인증 환경변수 지정 (Linux는 ANDROID_JAR, D8_BIN 함께 지정 가능)</span></div>
+    <div class="cc-line"><code>bash android-bridge/scripts/build_and_deploy.sh</code><span class="cc-note">Java 컴파일(javac 11) → d8 변환 → /data/local/tmp/flip4-bridge.dex 푸시 → LAN 토큰 인증으로 root 데몬 기동</span></div>
     <div class="cc-line"><code>uv run flip4-call-agent agent --mode start</code><span class="cc-note">터미널 1에서 LiveKit Voice Agent Worker 실행</span></div>
-    <div class="cc-line"><code>uv run flip4-call-agent gateway</code><span class="cc-note">터미널 2에서 CallGateway + HTTP 제어 API(:18780) 실행</span></div>
+    <div class="cc-line"><code>BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code><span class="cc-note">터미널 2에서 CallGateway + HTTP 제어 API(:18780) 실행</span></div>
+  </div>
+  <div class="analogy">
+    <div class="label">선택 사항 · USB 로컬 임시 테스트</div>
+    <p>USB 케이블로 <code>127.0.0.1</code> loopback 테스트만 빠르게 해 보려면 <code>BRIDGE_BIND_HOST</code>와 <code>BRIDGE_AUTH_TOKEN_FILE</code>을 비운 채 <code>ADB_SERIAL=&lt;USB_SERIAL&gt;</code>로 <code>build_and_deploy.sh</code>를 실행한 뒤, <code>bash android-bridge/scripts/verify_bridge.sh</code>로 <code>/health</code>, <code>/audio/probe</code>, WS <code>/events</code>, TCP <code>CTRL_PING</code>을 일괄 점검할 수 있습니다.</p>
   </div>
   <div class="good">
     <div class="label">기동 후 확인</div>
     <div class="name"><code>/health</code>, <code>/sms/status</code>, <code>calls</code> 3종 점검</div>
-    <p><code>curl -s http://127.0.0.1:18765/sms/status</code> 응답에서 <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, <code>"lms_ready": true</code>를 확인하세요. 테스트 통화 후 <code>uv run flip4-call-agent calls --limit 10</code>과 <code>--detail &lt;call_id&gt;</code>로 요약을 확인할 수 있습니다.</p>
+    <p><code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>(loopback 시 <code>http://127.0.0.1:18765/sms/status</code>) 응답에서 <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, <code>"lms_ready": true</code>를 확인하세요. 테스트 통화 후 <code>uv run flip4-call-agent calls --limit 10</code>과 <code>--detail &lt;call_id&gt;</code>로 요약을 확인할 수 있습니다.</p>
   </div>
 
   <h2 id="c4"><span class="num">4</span>업종별 <code>persona</code> 설정</h2>
@@ -332,9 +358,9 @@ FLIP4_ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code></pre>
   <p class="h2-sub">공유기 고정 IP, 64자 토큰 인증, Magisk 부팅 스크립트, <code>systemd</code>로 무인 운영합니다.</p>
   <ol>
     <li><strong>공유기 DHCP 고정 IP:</strong> 스마트폰 Wi-Fi MAC에 고정 사설 IP(예: <code>192.168.0.100</code>)를 할당합니다.</li>
-    <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)과 서버 <code>/etc/flip4-call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
-    <li><strong>Magisk 부팅 자동 기동:</strong> <code>magisk_service_flip4_bridge.sh</code>를 <code>/data/adb/service.d/99-flip4-bridge.sh</code>(<code>chmod 755</code>)로 설치합니다. 재부팅 시 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4를 기다려 <code>com.flip4.bridge.Main</code>을 기동합니다.</li>
-    <li><strong>배터리 80% 보호:</strong> 상시 전원 연결 시 <code>bash android-bridge/scripts/enable_battery_protect.sh</code>로 충전 상한을 <code>80%</code>로 고정합니다.</li>
+    <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 무선 ADB(<code>adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code>) 또는 선택적 USB 연결로 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)에 저장하고, 서버 <code>/etc/flip4-call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
+    <li><strong>Magisk 부팅 자동 기동:</strong> 무선 ADB 또는 USB로 <code>magisk_service_flip4_bridge.sh</code>를 <code>/data/adb/service.d/99-flip4-bridge.sh</code>(<code>chmod 755</code>)에 배치합니다. 이후 재부팅 시 USB/ADB 없이도 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4를 기다려 <code>com.flip4.bridge.Main</code>을 기동합니다.</li>
+    <li><strong>배터리 80% 보호:</strong> 상시 전원 연결 시 <code>ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; bash android-bridge/scripts/enable_battery_protect.sh</code>(또는 USB)로 충전 상한을 <code>80%</code>로 고정합니다.</li>
   </ol>
   <div class="codeblock">
     <div class="cb-head">Linux / Proxmox LXC systemd 배포 요약</div>
@@ -412,7 +438,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
   <div class="card-block">
     <div class="case-label">Q2</div>
     <h3>긴 한국어 문자가 쪼개지거나 도착하지 않습니다 (장문 UDH 문제).</h3>
-    <p>한국 통신사는 다중 파트 UDH 분할 SMS 수신이 불안정합니다. 본 브리지는 <code>EUC-KR 80B</code> 또는 <code>68자</code> 초과 시 자동으로 <strong>LMS 1건(<code>M-Send.req</code>)</strong>으로 전환합니다. 문제가 지속되면 <code>curl -s http://127.0.0.1:18765/sms/status</code>에서 <code>lms_ready: true</code>, <code>imms_binder_ready: true</code>, <code>default_sms_sub_id &gt;= 0</code>을 확인하세요.</p>
+    <p>한국 통신사는 다중 파트 UDH 분할 SMS 수신이 불안정합니다. 본 브리지는 <code>EUC-KR 80B</code> 또는 <code>68자</code> 초과 시 자동으로 <strong>LMS 1건(<code>M-Send.req</code>)</strong>으로 전환합니다. 문제가 지속되면 <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>(loopback 시 <code>http://127.0.0.1:18765/sms/status</code>)에서 <code>lms_ready: true</code>, <code>imms_binder_ready: true</code>, <code>default_sms_sub_id &gt;= 0</code>을 확인하세요.</p>
   </div>
   <div class="card-block">
     <div class="case-label">Q3</div>
@@ -432,7 +458,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
   <div class="card-block">
     <div class="case-label">Q6</div>
     <h3>통화 중 내 목소리가 울리거나(에코) 상대방에게 AI 목소리가 들리지 않습니다.</h3>
-    <p><code>config.yaml</code>에서 <code>bridge.samsung_uplink_mode: "translation_tx_mute"</code>, 필요 시 <code>bridge.mute_mic_during_call: true</code>, <code>gateway.aec_enabled: true</code> 및 <code>aec_stream_delay_ms</code>(<code>80</code>~<code>140</code>)를 점검하세요. 비통화 점검에는 <code>POST http://127.0.0.1:18780/calls/test-tone</code>(<code>{"allow_probe_mode": true}</code>) 또는 <code>bash android-bridge/scripts/verify_bridge.sh</code>를 실행합니다.</p>
+    <p><code>config.yaml</code>에서 <code>bridge.samsung_uplink_mode: "translation_tx_mute"</code>, 필요 시 <code>bridge.mute_mic_during_call: true</code>, <code>gateway.aec_enabled: true</code> 및 <code>aec_stream_delay_ms</code>(<code>80</code>~<code>140</code>)를 점검하세요. 비통화 점검에는 <code>POST http://127.0.0.1:18780/calls/test-tone</code>(<code>{"allow_probe_mode": true}</code>) 또는 <code>GET http://&lt;PHONE_WIFI_IP&gt;:18765/audio/probe</code>(loopback 시 <code>bash android-bridge/scripts/verify_bridge.sh</code>)를 실행합니다.</p>
   </div>
 
   <div class="try">

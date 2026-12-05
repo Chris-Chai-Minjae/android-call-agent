@@ -8,13 +8,48 @@
 
 Connect a real SIM-enabled Samsung handset to **LiveKit Agents + OpenAI Realtime / Cartesia Pipeline + WebRTC AEC3** running on macOS, Linux, or a Proxmox LXC host. Edit only the `persona` block in `config.yaml` to adapt the assistant for clinics, law or tax offices, support desks, or reservation-based businesses. (Verified on Samsung Galaxy Z Flip 4, MIT License)
 
+- **No USB cable required (wireless Wi-Fi LAN default):** Continuous runtime operation connects over a static Wi-Fi IP + `64`-char hex shared token (`Authorization: Bearer` and initial TCP audio frame `CTRL_AUTH 0x08`) + Magisk boot autostart (`auto_adb_forward: false`) with zero USB or ADB dependency. Even the one-time initial deploy works wirelessly via Android 12–14 **Wireless Debugging (`adb pair` / `adb connect`)**; USB loopback (`127.0.0.1`) is strictly optional for quick local testing.
 - **Safe by default (`disabled`):** Both inbound call auto-answer and SMS auto-reply ship set to `disabled`. Verify end-to-end with your own phone number in `whitelist` mode before enabling broader traffic.
 - **Korean carrier SMS / LMS / RCS support:** Messages up to `80` bytes (EUC-KR) and `68` characters send as standard SMS; longer Korean messages are encoded in pure Java (`MmsPduBuilder.java`) as a single OMA-TS-MMS-ENC v1.2 `M-Send.req` LMS PDU (`<=2000B`), avoiding carrier UDH multipart drops. Inbound polling covers SMS, Samsung Chat+ (RCS), and MMS.
-- **Local SQLite ledger & 24/7 wireless readiness:** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`. Supports both USB ADB port forwarding and Wi-Fi LAN operation with a `64`-char hex shared token, Magisk boot autostart, and `systemd` units.
+- **Local SQLite ledger & `systemd` readiness:** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`, paired with Linux / Proxmox LXC `systemd` units.
 
 > **Extended MCP hub update:** This `v1.0` starter exposes `11` local `stdio` MCP tools via `flip4-call-agent mcp`. Extended remote/hub MCP integration is being prepared for a follow-up update.
 
 **Quick links** · [Landing Page (한국어 · English)](https://chris-chai-minjae.github.io/android-call-agent/?lang=en) · [Setup & Operations Guide](https://chris-chai-minjae.github.io/android-call-agent/guide.en.html) · [Detailed Manual (KO)](MANUAL.md) · [MIT License](LICENSE)
+
+---
+
+## At a Glance: Why & How It Works
+
+### 1) Solving South Korea's Business-Only SIP Restriction
+In South Korea, obtaining a telecom SIP trunk is effectively restricted to registered business contracts — individual builders and small teams cannot easily plug Twilio or SIP voice tutorials into a Korean mobile number. This project solves that by turning SIM-enabled rooted Samsung Android phones over Wi-Fi into live telephony bridges.
+
+### 2) The 10-Second Mental Model
+- **Run the AI agent brain on a server (PC, Linux, or Proxmox LXC), and connect it over Wi-Fi to Samsung smartphones with real `010` numbers to place calls, answer calls, and reply to SMS/LMS/RCS automatically.**
+- During normal operation **no USB cable is needed**, and callers dial or text an ordinary mobile number just like any regular phone call.
+
+```text
+[Server: PC / Linux / Proxmox LXC (AI Agent Brain)]
+        │  ▲  (Wi-Fi LAN · shared token, no USB at runtime)
+        ▼  │
+[Samsung Phone #1]        [Samsung Phone #2]        [Samsung Phone #N ...]
+  • Front desk / clinic     • Booking & cancellations • Personal outbound assistant
+```
+
+### 3) One Server + Multiple Phones (Independent Lines via `--config`)
+Rather than a single-process multiplexer, each phone maps 1:1 to its own `flip4-call-agent --config <phone>.yaml` `gateway` / `agent` process pair. Running multiple configs on one server lets you operate separate AI inbound/outbound call and SMS roles per handset simultaneously:
+- Example: Phone #1 for clinic/office reception (`persona`), Phone #2 for bookings/cancellations, Phone #3 for personal outbound calls.
+- Per-file fields to separate: **`bridge.host`** (each phone's Wi-Fi IP), **`gateway.port`** (e.g., `18780`, `18781`), **`gateway.agent_name`**, **`gateway.db_path`**, and **`persona`**.
+
+```bash
+# Phone #1 (e.g., front desk — bridge.host: 192.168.0.101, gateway.port: 18780)
+uv run flip4-call-agent --config phone1.yaml agent --mode start
+uv run flip4-call-agent --config phone1.yaml gateway
+
+# Phone #2 (e.g., bookings — bridge.host: 192.168.0.102, gateway.port: 18781)
+uv run flip4-call-agent --config phone2.yaml agent --mode start
+uv run flip4-call-agent --config phone2.yaml gateway
+```
 
 ---
 
@@ -25,21 +60,21 @@ Connect a real SIM-enabled Samsung handset to **LiveKit Agents + OpenAI Realtime
 | Component | Port / Path | Responsibility |
 |---|---|---|
 | **Samsung Android Bridge** (`app_process64`) | `/data/local/tmp/flip4-bridge.dex`<br>`:18765` HTTP/WS · `:18766` TCP | Runs `TelecomController`, `TelephonyAudioEngine` (`TYPE_TELEPHONY` Rx/Tx, `translation_tx_mute`), `SmsController` + `MmsPduBuilder` |
-| **Python CallGateway** (`flip4-call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | USB ADB forward or LAN token auth, WebRTC AEC3 (`10ms` `16kHz`), inbound/SMS policy filter, LiveKit room dispatch, `SmsResponder` |
+| **Python CallGateway** (`flip4-call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + token auth (opt. USB ADB forward), WebRTC AEC3 (`10ms` `16kHz`), inbound/SMS policy filter, LiveKit room dispatch, `SmsResponder` |
 | **LiveKit AgentWorker** (`flip4-call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime` (`openai/gpt-realtime-2.1`) or `pipeline` (STT + LLM + TTS + Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
 | **MCP Server** (`flip4-call-agent mcp`) | `stdio` | Exposes `11` call, SMS, and policy control tools for Claude Code / Claude Desktop |
 
 ---
 
-## 2. 5-Minute USB Quick Start
+## 2. 5-Minute Quick Start (No USB Required)
 
 ### Prerequisites
-- **Device:** Rooted Samsung Android 12–14 handset (USB debugging ON, Magisk `su` access granted, active VoLTE SIM; verified on Galaxy Z Flip 4)
+- **Device:** Rooted Samsung Android 12–14 handset (**Wireless Debugging ON**, optional USB debugging, Magisk `su` access granted, active VoLTE SIM; verified on Galaxy Z Flip 4)
 - **Android toolchain:** JDK 11+ (`javac -source 11 -target 11`), Android SDK Platform 34 (`platforms/android-34/android.jar`), Build-Tools `34.0.0` (`d8`), `platform-tools/adb`
 - **Python:** Python `3.12` (`>=3.11,<3.14`) and [`uv`](https://docs.astral.sh/uv/)
 - **LiveKit:** LiveKit Cloud project (or self-hosted LiveKit) credentials: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (plus `CARTESIA_API_KEY` / `CARTESIA_VOICE_ID` only if using direct `cartesia` in `pipeline` mode)
 
-### Install and Run
+### Install and Run (Wireless-First)
 
 ```bash
 # 1) Clone and copy config templates
@@ -48,29 +83,38 @@ cd android-call-agent
 cp .env.example .env
 cp config.example.yaml config.yaml
 
-# Fill LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, FLIP4_ADB_SERIAL in .env
-# Customize persona in config.yaml (keep inbound.mode / sms.inbound_reply_mode as whitelist for first test)
+# Fill LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, BRIDGE_AUTH_TOKEN in .env
+# Set bridge.host: "<PHONE_WIFI_IP>", bridge.auto_adb_forward: false in config.yaml
+# Customize persona (keep inbound.mode / sms.inbound_reply_mode as whitelist for first test)
 
 # 2) Install Python dependencies
 uv sync
 
-# 3) Build Android bridge (javac + d8), deploy over USB, and verify
-export ADB_SERIAL=<YOUR_ADB_SERIAL>
+# 3) Connect over Wireless Debugging, provision shared token, and deploy (no USB required)
+adb pair <PHONE_WIFI_IP>:<PAIR_PORT>
+adb connect <PHONE_WIFI_IP>:<ADB_PORT>
+TOKEN="$(openssl rand -hex 32)"
+adb -s <PHONE_WIFI_IP>:<ADB_PORT> shell "su -c 'printf %s \"$TOKEN\" > /data/local/tmp/flip4-bridge.token && chmod 600 /data/local/tmp/flip4-bridge.token'"
+
+export ADB_SERIAL="<PHONE_WIFI_IP>:<ADB_PORT>"
+export BRIDGE_BIND_HOST="<PHONE_WIFI_IP>"
+export BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"
 bash android-bridge/scripts/build_and_deploy.sh
-bash android-bridge/scripts/verify_bridge.sh
 
 # 4) Terminal 1 — Start LiveKit Voice Agent Worker
 uv run flip4-call-agent agent --mode start
 
 # 5) Terminal 2 — Start CallGateway + local HTTP API (:18780)
-uv run flip4-call-agent gateway
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway
 ```
+
+> **Optional — USB local loopback testing (`127.0.0.1`):** For temporary USB testing without LAN auth, omit `BRIDGE_BIND_HOST` and `BRIDGE_AUTH_TOKEN_FILE`, set `ADB_SERIAL=<USB_SERIAL>`, run `build_and_deploy.sh`, and run `bash android-bridge/scripts/verify_bridge.sh` against `127.0.0.1`.
 
 Verify runtime health and SMS readiness:
 
 ```bash
 curl -s http://127.0.0.1:18780/health | python3 -m json.tool
-curl -s http://127.0.0.1:18765/sms/status | python3 -m json.tool
+curl -s -H "Authorization: Bearer $TOKEN" http://<PHONE_WIFI_IP>:18765/sms/status | python3 -m json.tool
 uv run flip4-call-agent status
 uv run flip4-call-agent calls --limit 10
 ```
@@ -131,7 +175,7 @@ The `11` `stdio` tools exposed by `src/flip4_call_agent/mcp_server.py`:
 
 ## 6. 24/7 Wireless Operation & Tests
 
-- **Wireless LAN mode:** Assign a static DHCP lease, generate a `64`-char hex token (`openssl rand -hex 32` → `/data/local/tmp/flip4-bridge.token` `chmod 600` on phone + `BRIDGE_AUTH_TOKEN` on host; non-loopback binds refuse to start without a non-empty token), authenticate HTTP/WS via `Authorization: Bearer` and TCP audio via initial frame `CTRL_AUTH (0x08)`, and optionally lock charging at 80% with [`enable_battery_protect.sh`](android-bridge/scripts/enable_battery_protect.sh).
+- **24/7 headless wireless mode (no USB/ADB at runtime):** Assign a static DHCP lease, generate a `64`-char hex token (`openssl rand -hex 32` → `/data/local/tmp/flip4-bridge.token` `chmod 600` on phone + `BRIDGE_AUTH_TOKEN` on host; non-loopback binds refuse to start without a non-empty token), authenticate HTTP/WS via `Authorization: Bearer` and TCP audio via initial frame `CTRL_AUTH (0x08)`, enable Magisk boot autostart (`99-flip4-bridge.sh`), and optionally cap charging at 80% with [`enable_battery_protect.sh`](android-bridge/scripts/enable_battery_protect.sh). Initial script transfer also works via Wireless Debugging (`adb connect <PHONE_WIFI_IP>:<ADB_PORT>`) or optional USB.
 - **Deployment files:**
   - [`android-bridge/scripts/magisk_service_flip4_bridge.sh`](android-bridge/scripts/magisk_service_flip4_bridge.sh) — Magisk `service.d` boot autostart script
   - [`deploy/config.lxc.example.yaml`](deploy/config.lxc.example.yaml) — Linux / Proxmox LXC wireless configuration example

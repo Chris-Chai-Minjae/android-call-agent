@@ -84,6 +84,7 @@
     .flow-stages span { display: block; color: var(--accent); font: 700 11px/1.5 var(--mono); }
     .flow-note { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; word-break: keep-all; }
     .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .steps.intro-steps { margin-bottom: 32px; }
     .step { padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); }
     .step .number { display: block; margin-bottom: 20px; color: var(--accent); font: 700 12px/1 var(--mono); }
     .step h3 { margin-bottom: 8px; font-size: 17px; line-height: 1.35; word-break: keep-all; }
@@ -168,8 +169,8 @@
       <div class="shell hero">
         <div>
           <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
-          <h1>SIP 트렁크 없이<br>삼성 폰으로 여는 AI 전화·문자 브리지.</h1>
-          <p class="lead">유심이 꽂힌 루팅된 삼성 Android(12~14, Magisk) 기기와 LiveKit Agents를 연결해 한국어 양방향 AI 전화 응대 및 SMS/LMS/채팅+(RCS) 자동 응대를 수행합니다. <code>config.yaml</code>의 <code>persona</code>만 바꾸면 업종에 맞게 즉시 적용됩니다.</p>
+          <h1>SIP 회선 없이<br>Wi-Fi 삼성 폰으로<br>AI 전화·문자 수발신.</h1>
+          <p class="lead">한국에서는 사업자 계약 없이 SIP 트렁크를 발급받기 어렵습니다. PC·Linux·Proxmox LXC 서버에 AI 에이전트를 띄우고, 같은 Wi-Fi의 루팅된 삼성 폰(단일 또는 멀티 폰)을 무선 연결해 실제 <code>010</code> 번호로 전화를 걸고·받고·문자(SMS/LMS/RCS)까지 응대합니다. 상시 운영에 USB 케이블은 필요 없습니다.</p>
           <div class="actions">
             <a class="button primary" href="#start">5분 빠른 시작</a>
             <a class="button" href="guide.html">설치·운영 가이드 ↗</a>
@@ -194,8 +195,25 @@
       <section class="section" id="architecture"><div class="shell">
         <div class="section-head">
           <p class="kicker">아키텍처</p>
-          <h2>발신자부터 AI 워커까지 4단계 파이프라인.</h2>
-          <p>Android 단말의 <code>app_process64</code> 루트 데몬(<code>/data/local/tmp/flip4-bridge.dex</code>)이 오디오와 문자를 중계하고, Python <code>CallGateway</code>(<code>127.0.0.1:18780</code>)가 정책·AEC3·SQLite 원장·LiveKit 연결을 전담합니다.</p>
+          <h2>서버에 AI 두뇌, Wi-Fi로 연결된 삼성 폰이 실제 전화 회선.</h2>
+          <p>어려운 통신사 계약 없이도 10초 만에 이해할 수 있는 구조입니다. Android 단말의 <code>app_process64</code> 루트 데몬(<code>/data/local/tmp/flip4-bridge.dex</code>)이 음성·문자를 중계하고, Python <code>CallGateway</code>(<code>127.0.0.1:18780</code>)가 정책·AEC3·SQLite·LiveKit 연결을 맡습니다.</p>
+        </div>
+        <div class="steps intro-steps">
+          <div class="step">
+            <span class="number">01 / 한국 SIP 제약 해결</span>
+            <h3>사업자 없이도 실제 010 번호 연결</h3>
+            <p>한국에서는 개인·소규모 팀이 통신사 SIP 트렁크를 직접 발급받기 사실상 불가능해 Twilio·SIP 튜토리얼을 바로 쓰기 어렵습니다. 유심이 꽂힌 루팅된 삼성 폰을 Wi-Fi 전화 회선으로 써서 그 제약을 우회합니다.</p>
+          </div>
+          <div class="step">
+            <span class="number">02 / 서버 두뇌 + WI-FI 폰</span>
+            <h3>USB 없이 걸고 받고 문자까지</h3>
+            <p>서버(PC·Linux·LXC)에 AI 에이전트를 띄우고 같은 Wi-Fi의 삼성 폰으로 전화를 걸고·받고·SMS/LMS/RCS에 자동 응대합니다. 상대방은 평소처럼 일반 휴대폰 번호로 연락합니다.</p>
+          </div>
+          <div class="step">
+            <span class="number">03 / 서버 1대 + 멀티 폰</span>
+            <h3>폰마다 <code>--config</code>로 독립 수·발신</h3>
+            <p>각 폰에 <code>--config phone1.yaml</code> / <code>phone2.yaml</code> 프로세스 쌍을 1:1 실행해 <code>bridge.host</code>, <code>gateway.port</code>(<code>18780</code>, <code>18781</code>), <code>gateway.agent_name</code>, <code>gateway.db_path</code>, <code>persona</code>를 분리하면 상담·예약·개인비서 회선을 동시에 운영할 수 있습니다.</p>
+          </div>
         </div>
         <figure class="flow">
           <div class="flow-image"><img src="assets/architecture.svg" width="1120" height="264" loading="lazy" decoding="async" alt="발신자 단말에서 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server로 이어지는 4단계 아키텍처"></div>
@@ -206,7 +224,7 @@
               <li><span>03</span>Python CallGateway (AEC3 · Policy · SQLite · SmsResponder)</li>
               <li><span>04</span>LiveKit AgentWorker + MCP Server</li>
             </ol>
-            <p class="flow-note">USB ADB 포트 포워딩(<code>127.0.0.1</code>)과 Wi-Fi LAN 토큰 인증 모드를 모두 지원하며, 통화 종료 시 <code>data/calls.db</code> 저장 및 선택형 <code>admin_webhook</code>(`schema_version: "1.0"`) 전송을 수행합니다.</p>
+            <p class="flow-note">Wi-Fi LAN + 64자 토큰 인증을 기본으로 USB 케이블 없이 상시 동작하며(선택적으로 USB ADB <code>127.0.0.1</code> loopback 테스트 지원), 통화 종료 시 <code>data/calls.db</code> 저장 및 선택형 <code>admin_webhook</code>(<code>schema_version: "1.0"</code>) 전송을 수행합니다.</p>
           </figcaption>
         </figure>
         <div class="steps">
@@ -230,11 +248,11 @@
 
       <section class="section" id="start"><div class="shell split">
         <div>
-          <p class="kicker">5분 USB 빠른 시작</p>
-          <h2>USB로 연결하고 5분 안에 첫 테스트 통화를 받으세요.</h2>
-          <p>사전 준비물이 갖춰져 있으면 브리지 빌드부터 검증 스크립트, 워커·게이트웨이 기동까지 터미널에서 바로 완료됩니다.</p>
+          <p class="kicker">5분 빠른 시작 (USB 불필요)</p>
+          <h2>USB 없이 Wi-Fi 무선으로 연결하고 5분 안에 시작하세요.</h2>
+          <p>Android 12~14 무선 디버깅(<code>adb pair</code> / <code>adb connect</code>)과 공유 토큰으로 초기 배포부터 상시 런타임까지 USB 케이블 없이 완료할 수 있습니다.</p>
           <ul class="checklist">
-            <li><strong>단말:</strong> 루팅된 삼성 Android 12~14 (USB 디버깅 ON · Magisk <code>su</code> 허용 · VoLTE 유심)</li>
+            <li><strong>단말:</strong> 루팅된 삼성 Android 12~14 (무선 디버깅 ON · 선택: USB 디버깅 · Magisk <code>su</code> 허용 · VoLTE 유심)</li>
             <li><strong>Android SDK:</strong> JDK 11+, Platform 34 (<code>android.jar</code>), Build-Tools <code>34.0.0</code> (<code>d8</code>), <code>adb</code></li>
             <li><strong>Python:</strong> Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) 및 <code>uv</code></li>
             <li><strong>LiveKit:</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code></li>
@@ -244,7 +262,7 @@
         <div>
           <div class="code-wrap">
             <div class="code-head">
-              <span>Quick Start (USB ADB)</span>
+              <span>Quick Start (Wireless LAN)</span>
               <button type="button" class="copy-btn" data-copy-target="quickstart-ko">복사</button>
             </div>
             <pre class="code-block" id="quickstart-ko"><code>git clone https://github.com/Chris-Chai-Minjae/android-call-agent.git
@@ -253,18 +271,26 @@ cp .env.example .env
 cp config.example.yaml config.yaml
 uv sync
 
-export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;
+# 무선 디버깅 연결 &amp; 64자 토큰 배포 (USB 불필요)
+adb pair &lt;PHONE_WIFI_IP&gt;:&lt;PAIR_PORT&gt;
+adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;
+TOKEN="$(openssl rand -hex 32)"
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+
+export ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;"
+export BRIDGE_BIND_HOST="&lt;PHONE_WIFI_IP&gt;"
+export BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"
 bash android-bridge/scripts/build_and_deploy.sh
-bash android-bridge/scripts/verify_bridge.sh
+# 선택: 로컬 USB 임시 테스트(127.0.0.1 loopback)는 BRIDGE_BIND_HOST 미지정 후 verify_bridge.sh 실행
 
 # 터미널 1 — LiveKit AgentWorker
 uv run flip4-call-agent agent --mode start
 
 # 터미널 2 — CallGateway (:18780)
-uv run flip4-call-agent gateway</code></pre>
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="quickstart-ko"></p>
-          <p class="detail">첫 테스트 전에 <code>config.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code>를 <code>whitelist</code>로 바꾸고 본인 번호만 등록하세요. 기동 후 <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s http://127.0.0.1:18765/sms/status</code>, <code>uv run flip4-call-agent status</code>로 상태를 확인할 수 있습니다.</p>
+          <p class="detail">첫 테스트 전에 <code>config.yaml</code>의 <code>bridge.host</code>(단말 Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>와 <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code>(<code>whitelist</code> + 본인 번호)를 설정하세요. 기동 후 <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, <code>uv run flip4-call-agent status</code>로 확인할 수 있습니다.</p>
         </div>
       </div></section>
 
@@ -276,7 +302,7 @@ uv run flip4-call-agent gateway</code></pre>
         </div>
         <div class="table-wrap">
           <table>
-            <caption>수신 문자 3채널 폴링 구조 (`3초` 주기, 기동 시 `seedAllProviders` 기준 시딩)</caption>
+            <caption>수신 문자 3채널 폴링 구조 (<code>3초</code> 주기, 기동 시 <code>seedAllProviders</code> 기준 시딩)</caption>
             <thead>
               <tr>
                 <th scope="col">채널</th>
@@ -324,7 +350,7 @@ uv run flip4-call-agent gateway</code></pre>
           <p class="kicker">24시간 무인 무선 운영</p>
           <h2>Linux · Proxmox LXC와 Magisk로 USB 없이 상시 운영하세요.</h2>
           <p>무인 서버 환경에서는 단말에 공유기 DHCP 고정 IP를 할당하고 Magisk <code>service.d</code> 부팅 스크립트(<code>99-flip4-bridge.sh</code>)로 재부팅 후 브리지를 자동 기동합니다. 스크립트는 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4 할당을 대기한 뒤 <code>flip4-bridge.dex</code>를 실행합니다.</p>
-          <p><code>127.0.0.1</code>이 아닌 LAN IP 바인딩 시에는 비어 있지 않은 <code>/data/local/tmp/flip4-bridge.token</code>이 없으면 기동을 거부하며, HTTP/WS는 <code>Authorization: Bearer</code>, 오디오 TCP 소켓은 첫 프레임 <code>CTRL_AUTH (0x08)</code>로 검증합니다. 상시 충전 시 <code>enable_battery_protect.sh</code>로 80% 충전 상한을 권장합니다.</p>
+          <p><code>127.0.0.1</code>이 아닌 LAN IP 바인딩 시에는 비어 있지 않은 <code>/data/local/tmp/flip4-bridge.token</code>이 없으면 기동을 거부하며, HTTP/WS는 <code>Authorization: Bearer</code>, 오디오 TCP 소켓은 첫 프레임 <code>CTRL_AUTH (0x08)</code>로 검증합니다. 토큰·Magisk 스크립트 전송과 80% 충전 보호(<code>enable_battery_protect.sh</code>) 모두 무선 ADB(<code>adb connect</code>)로 가능하며, 설정 후 런타임에는 USB와 ADB가 전혀 필요 없습니다.</p>
         </div>
         <div>
           <div class="code-wrap">
@@ -332,14 +358,14 @@ uv run flip4-call-agent gateway</code></pre>
               <span>LAN Token + Magisk + systemd</span>
               <button type="button" class="copy-btn" data-copy-target="wireless-ko">복사</button>
             </div>
-            <pre class="code-block" id="wireless-ko"><code># 1) 64자 hex 공유 토큰 생성 후 단말 저장 (chmod 600)
+            <pre class="code-block" id="wireless-ko"><code># 1) 64자 hex 공유 토큰 생성 후 무선 ADB(또는 USB)로 단말 저장 (chmod 600)
 TOKEN="$(openssl rand -hex 32)"
-adb -s &lt;YOUR_ADB_SERIAL&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
 
-# 2) Magisk 부팅 자동 기동 및 80% 배터리 보호
-adb -s &lt;YOUR_ADB_SERIAL&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
-adb -s &lt;YOUR_ADB_SERIAL&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
-bash android-bridge/scripts/enable_battery_protect.sh
+# 2) Magisk 부팅 자동 기동 및 80% 배터리 보호 (이후 USB/ADB 불필요)
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
+ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" bash android-bridge/scripts/enable_battery_protect.sh
 
 # 3) 서버 /etc/flip4-call-agent/ 배포 (deploy/config.lxc.example.yaml, .service)
 sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
@@ -410,7 +436,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
             </div>
             <div class="fact">
               <strong>에코 제거 및 비통화 프로브</strong>
-              <p>WebRTC AEC3(10ms 16kHz reverse/near stream)과 <code>verify_bridge.sh</code>(<code>/audio/probe</code>, WS <code>/events</code>, TCP <code>CTRL_PING</code>)로 통화 전 품질을 점검할 수 있습니다.</p>
+              <p>WebRTC AEC3(10ms 16kHz reverse/near stream)과 <code>/audio/probe</code>(LAN Bearer 인증; 선택적 USB loopback 시 <code>verify_bridge.sh</code>로 WS <code>/events</code> 및 TCP <code>CTRL_PING</code> 일괄 점검)로 통화 전 품질을 확인합니다.</p>
             </div>
           </div>
         </div>
@@ -419,7 +445,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
       <section class="section"><div class="shell status">
         <p class="kicker">릴리스 상태</p>
         <h2>v1.0 Starter · MIT License.</h2>
-        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB ADB 및 24시간 무선 LAN 브리지, Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), 로컬 11종 <code>stdio</code> MCP 도구를 포함하며, 확장 원격 MCP 허브는 후속 업데이트로 제공될 예정입니다.</p>
+        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB 케이블 없이 동작하는 24시간 Wi-Fi LAN 브리지(선택: USB ADB loopback), Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), 로컬 11종 <code>stdio</code> MCP 도구를 포함하며, 확장 원격 MCP 허브는 후속 업데이트로 제공될 예정입니다.</p>
       </div></section>
     </div>
 
@@ -427,8 +453,8 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
       <div class="shell hero">
         <div>
           <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
-          <h1>Korean AI voice &amp; SMS/RCS<br>over a rooted Samsung phone.</h1>
-          <p class="lead">No VoIP SIP trunk required. Connect a rooted Samsung Android (12–14, Magisk) handset with an active SIM to LiveKit Agents for bidirectional Korean AI calls and SMS/LMS/Chat+ (RCS) auto-replies. Customize only the <code>persona</code> block in <code>config.yaml</code>.</p>
+          <h1>Real Korean AI calls &amp; SMS<br>over Wi-Fi Samsung phones.</h1>
+          <p class="lead">In South Korea, telecom SIP trunks are effectively restricted to business contracts. Run the AI brain on your PC, Linux, or Proxmox LXC server and link one or more SIM-enabled rooted Samsung phones over Wi-Fi—with no USB cable—to place and answer real <code>010</code> calls and SMS/LMS/RCS messages.</p>
           <div class="actions">
             <a class="button primary" href="#start-en">5-Minute Quick Start</a>
             <a class="button" href="guide.en.html">Setup &amp; Ops Guide ↗</a>
@@ -453,8 +479,25 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
       <section class="section" id="architecture-en"><div class="shell">
         <div class="section-head">
           <p class="kicker">Architecture</p>
-          <h2>Four stages from carrier SIM to AI worker.</h2>
-          <p>An on-device <code>app_process64</code> root daemon (<code>/data/local/tmp/flip4-bridge.dex</code>) relays call control, PCM audio, and SMS/LMS/RCS while Python <code>CallGateway</code> (<code>127.0.0.1:18780</code>) enforces policy, WebRTC AEC3, SQLite logging, and LiveKit dispatch.</p>
+          <h2>AI brain on your server, real SIM lines on Wi-Fi Samsung phones.</h2>
+          <p>An on-device <code>app_process64</code> root daemon (<code>/data/local/tmp/flip4-bridge.dex</code>) relays voice and messages while Python <code>CallGateway</code> (<code>127.0.0.1:18780</code>) handles policy, WebRTC AEC3, SQLite logging, and LiveKit dispatch.</p>
+        </div>
+        <div class="steps intro-steps">
+          <div class="step">
+            <span class="number">01 / KOREA SIP BARRIER</span>
+            <h3>Korean mobile numbers without a SIP contract</h3>
+            <p>In South Korea, obtaining a telecom SIP trunk without a registered business contract is effectively impossible, blocking standard Twilio/SIP guides. SIM-enabled rooted Samsung phones over Wi-Fi let solo builders bridge real <code>010</code> lines directly.</p>
+          </div>
+          <div class="step">
+            <span class="number">02 / SERVER BRAIN + WI-FI PHONE</span>
+            <h3>Cable-free inbound &amp; outbound calls and SMS</h3>
+            <p>Run the AI agent on a PC, Linux box, or Proxmox LXC and talk over Wi-Fi through your Samsung phone—no USB cable at runtime, and callers dial or text an ordinary mobile number.</p>
+          </div>
+          <div class="step">
+            <span class="number">03 / 1 SERVER + MULTI-PHONE</span>
+            <h3>Per-phone <code>--config</code> process pairs</h3>
+            <p>Run one <code>gateway</code> / <code>agent</code> pair per phone (<code>--config phone1.yaml</code>, <code>phone2.yaml</code>) with separate <code>bridge.host</code>, <code>gateway.port</code> (<code>18780</code>, <code>18781</code>), <code>gateway.agent_name</code>, <code>gateway.db_path</code>, and <code>persona</code> to isolate front-desk, booking, or assistant numbers.</p>
+          </div>
         </div>
         <figure class="flow">
           <div class="flow-image"><img src="assets/architecture.svg" width="1120" height="264" loading="lazy" decoding="async" alt="Four-stage architecture flowing from Caller handset to Rooted Samsung Android 12-14, Python CallGateway, and LiveKit AgentWorker plus MCP Server"></div>
@@ -465,7 +508,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
               <li><span>03</span>Python CallGateway (AEC3 · Policy · SQLite · SmsResponder)</li>
               <li><span>04</span>LiveKit AgentWorker + MCP Server</li>
             </ol>
-            <p class="flow-note">Supports both USB ADB port forwarding (<code>127.0.0.1</code>) and Wi-Fi LAN token authentication, storing calls locally in <code>data/calls.db</code> and optionally posting to <code>admin_webhook</code> (<code>schema_version: "1.0"</code>).</p>
+            <p class="flow-note">Runs continuously over Wi-Fi LAN + 64-char token auth with no USB cable required (optional USB ADB <code>127.0.0.1</code> loopback mode supported), storing calls locally in <code>data/calls.db</code> and optionally posting to <code>admin_webhook</code> (<code>schema_version: "1.0"</code>).</p>
           </figcaption>
         </figure>
         <div class="steps">
@@ -489,11 +532,11 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
 
       <section class="section" id="start-en"><div class="shell split">
         <div>
-          <p class="kicker">5-Minute USB Quick Start</p>
-          <h2>Deploy over USB ADB and verify in minutes.</h2>
-          <p>With the Android build toolchain and LiveKit credentials ready, you can build the DEX bridge, verify audio/WS/TCP paths, and launch both processes cleanly.</p>
+          <p class="kicker">5-Minute Quick Start (No USB Required)</p>
+          <h2>Connect over Wi-Fi LAN and take your first test call in minutes — no USB cable required.</h2>
+          <p>Use Android 12–14 Wireless Debugging (<code>adb pair</code> / <code>adb connect</code>) and a shared token so both initial deployment and 24/7 operation run completely cable-free.</p>
           <ul class="checklist">
-            <li><strong>Handset:</strong> Rooted Samsung Android 12–14 (USB debugging ON, Magisk <code>su</code> allowed, VoLTE SIM)</li>
+            <li><strong>Handset:</strong> Rooted Samsung Android 12–14 (Wireless Debugging ON, opt. USB debugging, Magisk <code>su</code> allowed, VoLTE SIM)</li>
             <li><strong>Android SDK:</strong> JDK 11+, Platform 34 (<code>android.jar</code>), Build-Tools <code>34.0.0</code> (<code>d8</code>), <code>adb</code></li>
             <li><strong>Python:</strong> Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) and <code>uv</code></li>
             <li><strong>LiveKit:</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code></li>
@@ -503,7 +546,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
         <div>
           <div class="code-wrap">
             <div class="code-head">
-              <span>Quick Start (USB ADB)</span>
+              <span>Quick Start (Wireless LAN)</span>
               <button type="button" class="copy-btn" data-copy-target="quickstart-en">Copy</button>
             </div>
             <pre class="code-block" id="quickstart-en"><code>git clone https://github.com/Chris-Chai-Minjae/android-call-agent.git
@@ -512,18 +555,26 @@ cp .env.example .env
 cp config.example.yaml config.yaml
 uv sync
 
-export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;
+# Pair via Wireless Debugging &amp; provision 64-char hex token (no USB needed)
+adb pair &lt;PHONE_WIFI_IP&gt;:&lt;PAIR_PORT&gt;
+adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;
+TOKEN="$(openssl rand -hex 32)"
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+
+export ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;"
+export BRIDGE_BIND_HOST="&lt;PHONE_WIFI_IP&gt;"
+export BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"
 bash android-bridge/scripts/build_and_deploy.sh
-bash android-bridge/scripts/verify_bridge.sh
+# Optional: for temporary USB 127.0.0.1 loopback testing, omit BRIDGE_BIND_HOST and run verify_bridge.sh
 
 # Terminal 1 — LiveKit AgentWorker
 uv run flip4-call-agent agent --mode start
 
 # Terminal 2 — CallGateway (:18780)
-uv run flip4-call-agent gateway</code></pre>
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="quickstart-en"></p>
-          <p class="detail">Before live testing, set <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> to <code>whitelist</code> in <code>config.yaml</code> with only your test number. Check runtime state with <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s http://127.0.0.1:18765/sms/status</code>, and <code>uv run flip4-call-agent status</code>.</p>
+          <p class="detail">Before live testing, set <code>bridge.host</code> (phone Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>, and <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code> to <code>whitelist</code> in <code>config.yaml</code>. Check runtime state with <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, and <code>uv run flip4-call-agent status</code>.</p>
         </div>
       </div></section>
 
@@ -535,7 +586,7 @@ uv run flip4-call-agent gateway</code></pre>
         </div>
         <div class="table-wrap">
           <table>
-            <caption>3-channel inbound polling (`3s` interval, startup baseline seeded via `seedAllProviders`)</caption>
+            <caption>3-channel inbound polling (<code>3s</code> interval, startup baseline seeded via <code>seedAllProviders</code>)</caption>
             <thead>
               <tr>
                 <th scope="col">Channel</th>
@@ -583,7 +634,7 @@ uv run flip4-call-agent gateway</code></pre>
           <p class="kicker">24/7 Wireless Operation</p>
           <h2>Run headless on Linux / Proxmox LXC + Magisk boot scripts.</h2>
           <p>For unattended servers, reserve a static router DHCP lease for the phone and install Magisk <code>/data/adb/service.d/99-flip4-bridge.sh</code>. On reboot, it waits for <code>sys.boot_completed=1</code> and a <code>wlan0</code> IPv4 address before launching <code>flip4-bridge.dex</code>.</p>
-          <p>Binding to any non-loopback address fails closed unless a non-empty 64-char hex token exists at <code>/data/local/tmp/flip4-bridge.token</code> (`chmod 600`). HTTP/WS checks <code>Authorization: Bearer</code> and the TCP audio socket validates <code>CTRL_AUTH (0x08)</code> on the first frame. Pair with <code>enable_battery_protect.sh</code> for an 80% charge cap.</p>
+          <p>Binding to any non-loopback address fails closed unless a non-empty 64-char hex token exists at <code>/data/local/tmp/flip4-bridge.token</code> (<code>chmod 600</code>). HTTP/WS checks <code>Authorization: Bearer</code> and the TCP audio socket validates <code>CTRL_AUTH (0x08)</code> on the first frame. Token provisioning, Magisk <code>99-flip4-bridge.sh</code> push, and 80% charge protection (<code>enable_battery_protect.sh</code>) all work over wireless ADB (<code>adb connect</code>), leaving zero USB or ADB dependency at runtime.</p>
         </div>
         <div>
           <div class="code-wrap">
@@ -591,14 +642,14 @@ uv run flip4-call-agent gateway</code></pre>
               <span>LAN Token + Magisk + systemd</span>
               <button type="button" class="copy-btn" data-copy-target="wireless-en">Copy</button>
             </div>
-            <pre class="code-block" id="wireless-en"><code># 1) Generate 64-char hex shared token and store on handset (chmod 600)
+            <pre class="code-block" id="wireless-en"><code># 1) Generate 64-char hex token and store via wireless ADB (or USB) with chmod 600
 TOKEN="$(openssl rand -hex 32)"
-adb -s &lt;YOUR_ADB_SERIAL&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
 
-# 2) Install Magisk boot autostart and 80% battery protection
-adb -s &lt;YOUR_ADB_SERIAL&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
-adb -s &lt;YOUR_ADB_SERIAL&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
-bash android-bridge/scripts/enable_battery_protect.sh
+# 2) Install Magisk boot autostart and 80% battery protection (zero USB/ADB at runtime)
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
+adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
+ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" bash android-bridge/scripts/enable_battery_protect.sh
 
 # 3) Deploy systemd units (deploy/config.lxc.example.yaml, .service)
 sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
@@ -669,7 +720,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
             </div>
             <div class="fact">
               <strong>AEC3 &amp; non-call audio probe</strong>
-              <p>10ms <code>16kHz</code> WebRTC AEC3 plus <code>verify_bridge.sh</code> (<code>/audio/probe</code>, WS <code>/events</code>, TCP <code>CTRL_PING</code>) validate audio paths before taking live calls.</p>
+              <p>10ms <code>16kHz</code> WebRTC AEC3 plus <code>/audio/probe</code> (Bearer auth over LAN; or <code>verify_bridge.sh</code> for optional USB loopback WS <code>/events</code> and TCP <code>CTRL_PING</code> checks) validate audio paths before taking live calls.</p>
             </div>
           </div>
         </div>
@@ -678,7 +729,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
       <section class="section"><div class="shell status">
         <p class="kicker">Release Status</p>
         <h2>v1.0 Starter · MIT License.</h2>
-        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Includes USB ADB and 24/7 wireless LAN bridge modes, Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), and 11 local <code>stdio</code> MCP tools; extended remote MCP hub integration is planned for a follow-up release.</p>
+        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Includes cable-free 24/7 Wi-Fi LAN bridge operation (with optional USB ADB loopback), Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), and 11 local <code>stdio</code> MCP tools; extended remote MCP hub integration is planned for a follow-up release.</p>
       </div></section>
     </div>
   </main>
