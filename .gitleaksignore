@@ -1,0 +1,3 @@
+# RFC 6455 Section 1.3 standard WebSocket handshake test nonce ("the sample nonce")
+f51c7728b8999751bf0124e91bb4321aa42f2c2e:android-bridge/test/com/flip4/bridge/BridgeAuthSelfTest.java:generic-api-key:96
+f51c7728b8999751bf0124e91bb4321aa42f2c2e:android-bridge/test/com/flip4/bridge/BridgeAuthSelfTest.java:generic-api-key:238

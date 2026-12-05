@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="8-chapter setup and operations guide for bridging a rooted Samsung Android 12-14 handset with LiveKit Agents for Korean AI voice calls and SMS/LMS/RCS.">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>Android Call Agent | Setup &amp; Operations Guide (English)</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f5f5f0;
+    --ink:#1a1a1a;
+    --ink-soft:#4a4a4a;
+    --ink-mute:#7a7a7a;
+    --line:#d8d8d0;
+    --card:#ffffff;
+    --accent:#e63946;
+    --accent-soft:#fce4e6;
+    --term-bg:#fffaf2;
+    --term-border:#e8d9b8;
+    --analogy-bg:#f0f4f8;
+    --analogy-border:#b8cad8;
+    --danger-bg:#fff0ee;
+    --danger-border:#e8b8b2;
+    --good-bg:#eef7f1;
+    --good-border:#b8d8c2;
+    --hl-yellow:#ffe9a3;
+    --serif:'Noto Serif KR',serif;
+    --sans:'Pretendard Variable',Pretendard,system-ui,sans-serif;
+    --mono:'SF Mono',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:var(--sans);
+    background:var(--bg);
+    color:var(--ink);
+    line-height:1.8;
+    -webkit-font-smoothing:antialiased;
+    word-break:keep-all;
+    overflow-wrap:anywhere;
+  }
+  a{color:var(--accent);text-underline-offset:3px}
+  :is(a,button,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  .wrap{max-width:760px;margin:0 auto;padding:48px 28px 100px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px}
+  .home-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px 6px 8px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:var(--ink);text-decoration:none;font-size:13px;font-weight:600}
+  .home-link:hover{border-color:var(--ink-mute)}
+  .language-switch{display:flex;gap:8px;font-size:13px}
+  .language-switch a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;color:var(--ink-soft);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:22px;padding:4px 14px;font-weight:600}
+  .language-switch a[aria-current="page"]{color:#fff;background:var(--ink);border-color:var(--ink);font-weight:700}
+
+  .kicker{font-size:13px;letter-spacing:0.14em;color:var(--accent);font-weight:700;text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:var(--serif);font-size:35px;line-height:1.35;font-weight:700;margin-bottom:14px;letter-spacing:-0.01em}
+  .sub{font-size:16px;color:var(--ink-soft);margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+
+  h2{font-family:var(--serif);font-size:24px;font-weight:700;margin:60px 0 8px;line-height:1.4;scroll-margin-top:24px}
+  h2 .num{display:inline-block;width:34px;height:34px;background:var(--accent);color:#fff;border-radius:50%;text-align:center;line-height:34px;font-size:15px;font-family:var(--sans);margin-right:12px;vertical-align:3px;font-weight:700}
+  .h2-sub{font-size:14px;color:var(--ink-mute);margin-bottom:22px;margin-left:46px}
+  h3{font-size:18px;font-weight:700;margin:28px 0 10px;color:var(--ink)}
+  p{margin-bottom:16px;color:var(--ink-soft);font-size:15.5px}
+  strong{color:var(--ink);font-weight:600}
+  ul,ol{margin:0 0 18px 22px;color:var(--ink-soft);font-size:15px}
+  li{margin-bottom:6px}
+  code{font-family:var(--mono);background:#ececea;padding:1px 6px;border-radius:3px;font-size:13px;color:#3a3a3a}
+  .hl{background:linear-gradient(transparent 72%,var(--hl-yellow) 72%);padding:1px 5px;border-radius:3px}
+
+  .toc{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 24px;margin:8px 0 40px}
+  .toc .toc-label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:12px}
+  .toc ul{list-style:none;padding:0;margin:0}
+  .toc li + li{margin-top:6px}
+  .toc a{display:flex;align-items:center;min-height:36px;color:var(--ink-soft);text-decoration:none;font-size:14.5px;padding-left:14px;border-left:2px solid var(--line)}
+  .toc a:hover{color:var(--ink);border-left-color:var(--accent)}
+
+  .hero-analogy{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:24px 26px;margin:20px 0}
+  .hero-analogy .tag{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:8px}
+  .hero-analogy h3{margin:0 0 10px;font-family:var(--serif);font-size:20px;line-height:1.5}
+  .hero-analogy p{margin:0;font-size:15px;color:var(--ink-soft)}
+  .hero-analogy p + p{margin-top:10px}
+
+  .term{background:var(--term-bg);border:1px solid var(--term-border);border-left:3px solid #d4a256;border-radius:5px;padding:14px 18px;margin:14px 0 18px;font-size:14px}
+  .term .label{font-size:11px;color:#a07020;font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .term .word{font-weight:700;color:var(--ink);font-size:15px}
+  .term .meaning{color:#5a4a30;margin-top:4px;line-height:1.65}
+
+  .danger{background:var(--danger-bg);border:1px solid var(--danger-border);border-left:3px solid var(--accent);border-radius:5px;padding:16px 20px;margin:16px 0}
+  .danger .label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .danger .name{font-weight:700;font-size:15px;color:var(--ink);margin-bottom:6px}
+  .danger p{color:#5a3a36;margin:0;line-height:1.7;font-size:14px}
+
+  .good{background:var(--good-bg);border:1px solid var(--good-border);border-left:3px solid #4a9d7a;border-radius:5px;padding:16px 20px;margin:16px 0}
+  .good .label{font-size:11px;color:#2a7d5a;font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .good .name{font-weight:700;font-size:15px;color:var(--ink);margin-bottom:6px}
+  .good p{color:#2a5a4a;margin:0;line-height:1.7;font-size:14px}
+
+  .card-block{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 24px;margin:14px 0}
+  .card-block .case-label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.14em;margin-bottom:6px}
+  .card-block h3{margin-top:0;font-size:17px}
+  .card-block p:last-child{margin-bottom:0}
+
+  .codeblock{margin:16px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#faf9f4}
+  .codeblock .cb-head{font-family:var(--mono);font-size:11.5px;color:#7a6f4c;background:#f1efe4;padding:8px 15px;border-bottom:1px solid var(--line)}
+  .codeblock pre{margin:0;padding:14px 16px;overflow-x:auto}
+  .codeblock code{font-family:var(--mono);font-size:12.5px;line-height:1.75;color:#2e2e34;background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .codeblock .cb-foot{font-size:12px;color:var(--ink-mute);padding:9px 15px 11px;border-top:1px dashed var(--line)}
+
+  .codecard{background:#faf9f4;border:1px solid var(--line);border-radius:8px;margin:18px 0;overflow:hidden}
+  .codecard .cc-head{font-size:12.5px;font-weight:700;color:var(--ink-soft);padding:11px 16px 9px;border-bottom:1px solid var(--line)}
+  .codecard .cc-line{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:9px 16px}
+  .codecard .cc-line + .cc-line{border-top:1px solid #efede2}
+  .codecard .cc-line code{font-family:var(--mono);font-size:12.5px;background:#eceadf;color:#3d3d35;padding:3px 8px;border-radius:4px;max-width:100%;justify-self:start;white-space:pre-wrap;overflow-wrap:anywhere}
+  .codecard .cc-note{font-size:13px;color:var(--ink-mute);line-height:1.55}
+  .codecard .cc-note::before{content:"└ ";color:var(--accent);font-weight:700}
+
+  figure.svg{margin:24px 0}
+  figure.svg img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:10px}
+  figure.svg figcaption{font-size:12.5px;color:var(--ink-mute);margin-top:8px;line-height:1.6}
+
+  .table-wrap{margin:18px 0;border:1px solid var(--line);border-radius:6px;overflow-x:auto;background:var(--card)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;text-align:left}
+  caption{padding:11px 15px;font-weight:700;font-size:12.5px;color:var(--ink-mute);text-align:left;border-bottom:1px solid var(--line)}
+  th,td{padding:11px 15px;border-top:1px solid var(--line);vertical-align:top}
+  thead th{border-top:0;background:#f7f7f2;font-size:12px;color:var(--ink-soft);font-weight:700}
+
+  .try{background:#1a1a1a;color:#f5f5f0;border-radius:6px;padding:30px 28px;margin-top:52px}
+  .try .label{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:12px}
+  .try h3{font-family:var(--serif);font-size:21px;color:#fff;margin:0 0 16px;line-height:1.5}
+  .try ol{padding-left:20px;margin:0;color:#d0d0c8}
+  .try li{margin-bottom:10px;font-size:14.5px;line-height:1.7}
+  .try li strong{color:#fff}
+
+  .meta{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-mute);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+  @media (max-width:640px){
+    .wrap{padding:36px 18px 64px}
+    h1{font-size:27px}
+    h2{font-size:21px}
+    .h2-sub{margin-left:0}
+  }
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="home-link" href="index.html?lang=en">
+      <img src="assets/logo.svg" width="24" height="24" alt="" aria-hidden="true">
+      <span>Android Call Agent Home</span>
+    </a>
+    <nav class="language-switch" aria-label="Language selection">
+      <a href="guide.html" lang="ko">한국어</a>
+      <a href="guide.en.html" lang="en" aria-current="page">English</a>
+    </nav>
+  </div>
+
+  <div class="kicker">Android Call Agent · v1.0 Starter · Setup &amp; Operations Guide</div>
+  <h1>Building a Korean AI Call &amp; SMS System<br>with Rooted Samsung Android &amp; LiveKit</h1>
+  <p class="sub">Walk through every layer without a VoIP SIP trunk: turn a SIM-enabled, rooted Samsung Android (12–14, Magisk) handset into your telephony/messaging bridge, from 5-minute USB testing to 24/7 wireless Linux/LXC deployment, industry personas, external booking webhooks, and FAQs.</p>
+
+  <nav class="toc" aria-label="Table of contents">
+    <div class="toc-label">Contents (8 Chapters)</div>
+    <ul>
+      <li><a href="#c1">1. Plain-Language Architecture Overview</a></li>
+      <li><a href="#c2">2. Device &amp; SDK Prerequisites</a></li>
+      <li><a href="#c3">3. 5-Minute USB Quick Start</a></li>
+      <li><a href="#c4">4. Customizing persona by Industry</a></li>
+      <li><a href="#c5">5. Korean Carrier SMS, LMS &amp; RCS Internals</a></li>
+      <li><a href="#c6">6. 24/7 Wireless LXC &amp; Magisk Operation</a></li>
+      <li><a href="#c7">7. Optional booking_api &amp; admin_webhook v1.0 Contracts</a></li>
+      <li><a href="#c8">8. Troubleshooting FAQ (Q1–Q6)</a></li>
+    </ul>
+  </nav>
+
+  <h2 id="c1"><span class="num">1</span>Plain-Language Architecture Overview</h2>
+  <p class="h2-sub">Skip carrier SIP trunks by letting your Samsung phone act as a dedicated cellular adapter.</p>
+  <div class="hero-analogy">
+    <div class="tag">Core Design</div>
+    <h3>The phone handles carrier radio;<br>your PC or LXC server handles intelligence, audio, and storage.</h3>
+    <p>Conventional voice agents require commercial SIP trunks. Android Call Agent takes a direct route: a lightweight root daemon (<code>flip4-bridge.dex</code> running under <code>app_process64</code>) on a <span class="hl">rooted Samsung phone with a live SIM</span> forwards VoLTE audio and SMS/LMS/RCS messages to a Python gateway.</p>
+    <p><code>CallGateway</code> checks your inbound policy, runs 10ms WebRTC AEC3 echo cancellation, dispatches a LiveKit <code>AgentWorker</code> room, and records ordered transcripts and metadata in local SQLite (<code>data/calls.db</code>).</p>
+  </div>
+  <figure class="svg">
+    <img src="assets/architecture.svg" width="1120" height="264" alt="4-stage flow diagram: Caller handset, Rooted Samsung Android 12-14 bridge, Python CallGateway, LiveKit AgentWorker and MCP Server">
+    <figcaption>Caller (VoLTE · SMS/LMS/RCS) ↔ Samsung Android Bridge (:18765/:18766) ↔ Python CallGateway (127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio MCP Server.</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table>
+      <caption>Primary Network Ports</caption>
+      <thead>
+        <tr>
+          <th scope="col">Port</th>
+          <th scope="col">Protocol</th>
+          <th scope="col">Direction</th>
+          <th scope="col">Purpose</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>18765</code></td>
+          <td>HTTP / WebSocket (<code>/events</code>)</td>
+          <td>Gateway → Phone</td>
+          <td><code>/health</code>, <code>/call/*</code>, <code>/sms/*</code>, <code>/audio/*</code>, live call &amp; SMS events</td>
+        </tr>
+        <tr>
+          <td><code>18766</code></td>
+          <td>Framed TCP (<code>!BI</code> header + payload)</td>
+          <td>Bidirectional</td>
+          <td><code>16kHz 16-bit mono PCM</code> (<code>20ms = 640B</code>) real-time telephony audio</td>
+        </tr>
+        <tr>
+          <td><code>18780</code></td>
+          <td>HTTP (default <code>127.0.0.1</code>)</td>
+          <td>CLI / MCP → Gateway</td>
+          <td>Local control API (<code>/health</code>, <code>/calls/*</code>, <code>/sms/*</code>, <code>/policy/*</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="c2"><span class="num">2</span>Device &amp; SDK Prerequisites</h2>
+  <p class="h2-sub">Ensure both the Samsung handset and host build toolchain meet these versions.</p>
+  <h3>2.1 Handset Requirements</h3>
+  <ul>
+    <li><strong>Rooted Samsung Android 12–14 device:</strong> One UI recommended, Magisk root required (verified on Galaxy Z Flip 4).</li>
+    <li><strong>Developer Options &amp; ADB:</strong> USB debugging enabled; grant Magisk <code>shell</code> / <code>root</code> access when prompted.</li>
+    <li><strong>Active SIM:</strong> Voice and SMS-capable SIM (VoLTE enabled recommended).</li>
+  </ul>
+  <h3>2.2 Host Requirements (macOS / Linux / PC)</h3>
+  <ul>
+    <li><strong>JDK 11+:</strong> Supports <code>javac -source 11 -target 11</code>.</li>
+    <li><strong>Android SDK:</strong> <code>platforms/android-34/android.jar</code>, <code>build-tools/34.0.0/d8</code>, and <code>platform-tools/adb</code> under <code>$HOME/Library/Android/sdk</code> (macOS) or <code>$HOME/Android/Sdk</code> (Linux).</li>
+    <li><strong>Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) &amp; uv:</strong> Install <a href="https://docs.astral.sh/uv/">uv</a>.</li>
+    <li><strong>LiveKit Cloud (or self-hosted LiveKit):</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code> (default Realtime <code>openai/gpt-realtime-2.1</code> and SMS LLM <code>google/gemma-4-31b-it</code> run via LiveKit Inference).</li>
+    <li><strong>(Optional) Cartesia:</strong> Needed only when setting <code>voice_pipeline.mode: pipeline</code> with direct Cartesia STT/TTS (<code>CARTESIA_API_KEY</code>, <code>CARTESIA_VOICE_ID</code>).</li>
+  </ul>
+
+  <h2 id="c3"><span class="num">3</span>5-Minute USB Quick Start</h2>
+  <p class="h2-sub">Configure <code>.env</code> and <code>config.yaml</code>, compile and push the DEX bridge, then start the worker and gateway.</p>
+  <div class="codeblock">
+    <div class="cb-head">Required .env keys</div>
+    <pre><code>LIVEKIT_URL=wss://&lt;YOUR_PROJECT&gt;.livekit.cloud
+LIVEKIT_API_KEY=&lt;YOUR_LIVEKIT_API_KEY&gt;
+LIVEKIT_API_SECRET=&lt;YOUR_LIVEKIT_API_SECRET&gt;
+FLIP4_ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code></pre>
+    <div class="cb-foot">Env precedence: process env &gt; repo .env &gt; LIVEKIT_ENV_FILE (~/.config/android-call-agent/livekit.env)</div>
+  </div>
+  <div class="danger">
+    <div class="label">First-Test Safety Rule</div>
+    <div class="name">Never start live testing with <code>mode: all</code></div>
+    <p>Both <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> ship set to <code>disabled</code> in <code>config.example.yaml</code>. Switch them to <code>whitelist</code> with only your personal test phone number in <code>allowlist</code> before making test calls.</p>
+  </div>
+  <div class="codecard">
+    <div class="cc-head">Build, Deploy &amp; Run Commands</div>
+    <div class="cc-line"><code>cp .env.example .env &amp;&amp; cp config.example.yaml config.yaml</code><span class="cc-note">Copy untracked config templates (.gitignore excludes both)</span></div>
+    <div class="cc-line"><code>uv sync</code><span class="cc-note">Create .venv and install locked dependencies</span></div>
+    <div class="cc-line"><code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code><span class="cc-note">Target the handset from adb devices (set ANDROID_JAR / D8_BIN on custom Linux paths)</span></div>
+    <div class="cc-line"><code>bash android-bridge/scripts/build_and_deploy.sh</code><span class="cc-note">Compile Java 11 → dex with d8 → push /data/local/tmp/flip4-bridge.dex → start root daemon → adb forward</span></div>
+    <div class="cc-line"><code>bash android-bridge/scripts/verify_bridge.sh</code><span class="cc-note">Non-call probe verifying /health, TYPE_TELEPHONY devices, /audio/probe, WS /events, TCP CTRL_PING</span></div>
+    <div class="cc-line"><code>uv run flip4-call-agent agent --mode start</code><span class="cc-note">Terminal 1: start the LiveKit Voice Agent Worker</span></div>
+    <div class="cc-line"><code>uv run flip4-call-agent gateway</code><span class="cc-note">Terminal 2: start CallGateway and HTTP control API (:18780)</span></div>
+  </div>
+  <div class="good">
+    <div class="label">Post-Start Verification</div>
+    <div class="name">Check <code>/health</code>, <code>/sms/status</code>, and <code>calls</code></div>
+    <p>Verify <code>curl -s http://127.0.0.1:18765/sms/status</code> returns <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, and <code>"lms_ready": true</code>. Place a whitelisted test call, test barge-in and <code>end_call</code>, then inspect <code>uv run flip4-call-agent calls --limit 10</code> and <code>--detail &lt;call_id&gt;</code>.</p>
+  </div>
+
+  <h2 id="c4"><span class="num">4</span>Customizing <code>persona</code> by Industry</h2>
+  <p class="h2-sub">Adapt clinics, law/tax offices, support desks, or booking shops purely in <code>config.yaml</code>.</p>
+  <p>The <code>persona:</code> section feeds both the voice assistant prompt (<code>agent_worker.py</code>) and the SMS auto-responder prompt (<code>sms_responder.py</code>) simultaneously.</p>
+  <div class="card-block">
+    <div class="case-label">Key Persona Fields</div>
+    <h3>Identity, Scripts &amp; Guardrails</h3>
+    <ul>
+      <li><strong>Organization:</strong> <code>business_name</code>, <code>office_address</code>, <code>secondary_address</code>, <code>representative_name</code>, <code>office_phone</code>, <code>sms_contact_phone</code>, <code>booking_url</code>, <code>info_url</code></li>
+      <li><strong>Workflows:</strong> <code>phone_consultation_info</code>, <code>visit_consultation_info</code>, <code>reservation_guidance</code>, <code>business_summary</code>, <code>service_categories</code>, <code>faq_guidance</code>, <code>intake_fields_required</code></li>
+      <li><strong>Voice &amp; Boundaries:</strong> <code>assistant_intro</code>, <code>outbound_intro</code>, <code>out_of_scope_script</code>, <code>style</code>, <code>safety_guardrails</code>, <code>allowed_disclosure</code>, <code>forbidden_topics</code></li>
+    </ul>
+  </div>
+  <div class="term">
+    <div class="label">Voice Pipeline Modes</div>
+    <span class="word"><code>voice_pipeline.mode</code>: <code>realtime</code> vs <code>pipeline</code></span>
+    <div class="meaning"><strong>realtime (default):</strong> Single low-latency <code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> (<code>ko</code>) model.<br><strong>pipeline:</strong> Modular <code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD.</div>
+  </div>
+
+  <h2 id="c5"><span class="num">5</span>Korean Carrier SMS, LMS &amp; RCS Internals</h2>
+  <p class="h2-sub">Engineered around Korean carrier UDH multipart issues and Samsung Chat+ providers.</p>
+  <p><code>SmsController.java</code> measures outbound text using <code>text.getBytes("EUC-KR")</code>. Messages up to <strong>80 bytes and 68 characters</strong> (1 part in <code>SmsManager.divideMessage()</code>) send via <code>SmsManager.sendTextMessage()</code> with automatic <code>ISms</code> Binder reflection fallback. Larger Korean messages (up to <code>2000B</code>) skip UDH multipart SMS and instead encode a pure Java <strong>OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> binary PDU (<code>MmsPduBuilder.java</code>, UTF-8 <code>text/plain</code> single part)</strong>, staged through <code>content://mms/drm</code> and sent as <strong>1 LMS</strong>.</p>
+  <div class="table-wrap">
+    <table>
+      <caption>3-Channel Inbound Polling (3s interval, seeded at startup via <code>seedAllProviders</code>)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Channel</th>
+          <th scope="col">Content URI</th>
+          <th scope="col"><code>bridge_sms_id</code> Offset</th>
+          <th scope="col">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Standard SMS (<code>sms</code>)</td>
+          <td><code>content://sms/inbox</code> (<code>type=1</code>)</td>
+          <td><code>0 + _id</code></td>
+          <td>Standard Android SMS inbox</td>
+        </tr>
+        <tr>
+          <td>Samsung Chat+ (<code>rcs</code>)</td>
+          <td><code>content://im/chat</code> (<code>type=1</code>)</td>
+          <td><code>1,000,000,000 + _id</code></td>
+          <td>Samsung Messages RCS text messages</td>
+        </tr>
+        <tr>
+          <td>Long LMS / MMS (<code>mms</code>)</td>
+          <td><code>content://mms/inbox</code> (<code>msg_box=1</code>)</td>
+          <td><code>2,000,000,000 + _id</code></td>
+          <td>Reads body from <code>content://mms/part</code> with up to 2 delayed retries</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p><code>CallGateway</code> deduplicates via a <code>UNIQUE</code> index on <code>sms_messages.bridge_sms_id</code> in <code>data/calls.db</code>. When <code>ignore_shortcodes: true</code>, only 10+ digit <code>010</code> mobile numbers are answered and automated messages containing <code>[Web발신]</code>, <code>인증번호</code>, <code>OTP</code>, <code>보안코드</code>, or <code>본인확인</code> are ignored. Policy enforces <code>max_outbound_per_hour</code> (20), <code>max_replies_per_sender_per_hour</code> (5), and <code>max_agent_sms_per_call</code> (2).</p>
+
+  <h2 id="c6"><span class="num">6</span>24/7 Wireless LXC &amp; Magisk Operation</h2>
+  <p class="h2-sub">Static DHCP lease, 64-char hex token auth, Magisk boot autostart, and <code>systemd</code> services.</p>
+  <ol>
+    <li><strong>Static DHCP lease:</strong> Reserve a fixed LAN IP (e.g., <code>192.168.0.100</code>) for the handset MAC in your router.</li>
+    <li><strong>Shared 64-char hex token:</strong> Generate <code>openssl rand -hex 32</code> and write it to <code>/data/local/tmp/flip4-bridge.token</code> (<code>chmod 600</code>) on the phone and <code>BRIDGE_AUTH_TOKEN</code> in <code>/etc/flip4-call-agent/env</code>. Non-loopback binds fail closed without a non-empty token.</li>
+    <li><strong>Magisk boot autostart:</strong> Push <code>magisk_service_flip4_bridge.sh</code> to <code>/data/adb/service.d/99-flip4-bridge.sh</code> (<code>chmod 755</code>). On boot it waits for <code>sys.boot_completed=1</code> and <code>wlan0</code> IPv4 before launching <code>com.flip4.bridge.Main</code>.</li>
+    <li><strong>80% charge cap:</strong> Run <code>bash android-bridge/scripts/enable_battery_protect.sh</code> for continuous plugged-in safety.</li>
+  </ol>
+  <div class="codeblock">
+    <div class="cb-head">Linux / Proxmox LXC systemd setup</div>
+    <pre><code>sudo useradd -r -s /usr/sbin/nologin flip4 || true
+sudo mkdir -p /opt/flip4-call-agent /etc/flip4-call-agent /var/lib/flip4-call-agent
+sudo chown -R flip4:flip4 /opt/flip4-call-agent /var/lib/flip4-call-agent
+sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/flip4-call-agent/
+cd /opt/flip4-call-agent &amp;&amp; sudo -u flip4 uv sync --no-dev
+sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
+# Set bridge.host to the phone's static IP and keep auto_adb_forward: false
+# Write /etc/flip4-call-agent/livekit.env (LIVEKIT_*) and /etc/flip4-call-agent/env (BRIDGE_AUTH_TOKEN), chmod 600
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+    <div class="cb-foot">HTTP/WS authenticates with <code>Authorization: Bearer &lt;token&gt;</code>; TCP audio validates <code>CTRL_AUTH (0x08)</code> on its initial frame.</div>
+  </div>
+
+  <h2 id="c7"><span class="num">7</span>Optional <code>booking_api</code> &amp; <code>admin_webhook</code> v1.0 Contracts</h2>
+  <p class="h2-sub">JSON contracts for live availability lookup and post-call summary webhooks.</p>
+  <h3>7.1 <code>booking_api</code> Real-Time Availability Lookup</h3>
+  <p>With <code>booking_api.enabled: true</code>, calls to <code>check_consultation_availability(mode="phone"|"visit", date_hint)</code> or schedule-related SMS queries issue <code>GET &lt;base_url&gt;/api/consultation/availability?mode=phone</code> (or <code>visit</code>). Responses are cached for <code>cache_ttl_sec</code> (default <code>60s</code>), zero caller PII is sent, and timeouts fall back safely to <code>persona.booking_url</code>.</p>
+  <div class="codeblock">
+    <div class="cb-head">Expected booking_api JSON response (200 OK)</div>
+    <pre><code>{
+  "mode": "phone",
+  "timeZone": "Asia/Seoul",
+  "from": "2026-12-07",
+  "to": "2027-01-03",
+  "days": {
+    "2026-12-07": ["10:00", "10:30", "14:00"],
+    "2026-12-08": [],
+    "2026-12-09": ["11:00", "11:30", "15:00", "15:30"]
+  }
+}</code></pre>
+  </div>
+  <h3>7.2 <code>admin_webhook</code> (<code>schema_version: "1.0"</code>)</h3>
+  <p>Setting <code>ADMIN_WEBHOOK_URL</code> and <code>ADMIN_WEBHOOK_TOKEN</code> in <code>.env</code> triggers a JSON <code>POST</code> after each call ends. Even when disabled or failing, <code>data/calls.db</code> always preserves the transcript and <code>webhook_status</code> (<code>pending</code> | <code>sent</code> | <code>failed</code> | <code>skipped</code>).</p>
+  <div class="codeblock">
+    <div class="cb-head">admin_webhook POST JSON payload (schema_version "1.0")</div>
+    <pre><code>{
+  "schema_version": "1.0",
+  "call_id": "in-abc123",
+  "direction": "inbound",
+  "caller_number": "01012345678",
+  "contact_name": null,
+  "started_at": "2026-12-04T13:00:00+00:00",
+  "ended_at": "2026-12-04T13:01:12+00:00",
+  "duration_sec": 72.0,
+  "status": "completed",
+  "summary_ko": "통화유형: 수신 (72.0초) | 상대방: 01012345678 | 핵심내용: ...",
+  "intake_fields": {
+    "caller_name": "홍길동",
+    "callback_number": "01012345678",
+    "consultation_type": "phone",
+    "preferred_time": "오후 2시",
+    "inquiry_category": "상담·예약 문의"
+  },
+  "follow_up_needed": true,
+  "transcript": [
+    {
+      "speaker": "agent",
+      "text": "안녕하세요, 샘플 상담센터 AI 상담 도우미입니다...",
+      "created_at": "2026-12-04T13:00:02+00:00"
+    }
+  ]
+}</code></pre>
+  </div>
+
+  <h2 id="c8"><span class="num">8</span>Troubleshooting FAQ (Q1–Q6)</h2>
+  <p class="h2-sub">Six real-device edge cases and how the starter handles them.</p>
+  <div class="card-block">
+    <div class="case-label">Q1</div>
+    <h3>Caller number becomes masked as <code>***********</code> when a call turns <code>ACTIVE</code> on Samsung.</h3>
+    <p>One UI <code>dumpsys</code> shows the real number during <code>RINGING</code> and can mask it once answered. <code>TelecomController.java</code> and <code>CallGateway._handle_active</code> preserve the real caller number prewarmed during <code>RINGING</code> so <code>whitelist</code>, SQLite logging, and <code>send_sms_to_caller</code> still work. Unprewarmed masked <code>ACTIVE</code> calls are terminated for safety.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q2</div>
+    <h3>Long Korean texts get truncated or split inconsistently (UDH multipart SMS issue).</h3>
+    <p>Korean carriers frequently drop or reorder UDH multipart SMS. Above <code>80B</code> EUC-KR or <code>68</code> chars, the bridge switches automatically to <strong>1 LMS PDU (<code>M-Send.req</code>)</strong>. Check <code>curl -s http://127.0.0.1:18765/sms/status</code> for <code>lms_ready: true</code>, <code>imms_binder_ready: true</code>, and <code>default_sms_sub_id &gt;= 0</code>.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q3</div>
+    <h3><code>build_and_deploy.sh</code> fails inside <code>d8</code> with an anonymous class error.</h3>
+    <p>Recent <code>javac</code> + <code>build-tools 34.0.0 d8</code> can hit an NPE on <code>InnerClasses</code> attributes in anonymous inner classes (<code>*$1.class</code>). Keep all Java bridge classes using explicit <code>private static final class</code> declarations; both <code>build_and_deploy.sh</code> and <code>pytest</code> enforce zero <code>*$[0-9]*.class</code> outputs.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q4</div>
+    <h3>ADB fails because multiple Android devices are attached.</h3>
+    <p>Check <code>adb devices</code> and set <code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code>, or configure <code>FLIP4_ADB_SERIAL</code> in <code>.env</code> and <code>bridge.adb_serial</code> in <code>config.yaml</code>. Wireless mode (<code>auto_adb_forward: false</code>) connects directly to <code>bridge.host</code>.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q5</div>
+    <h3>Wireless LAN gateway fails to connect or gets <code>401 Unauthorized</code>.</h3>
+    <p>Confirm the contents of <code>/data/local/tmp/flip4-bridge.token</code> on the phone match <code>BRIDGE_AUTH_TOKEN</code> with no extra whitespace or newlines, verify <code>auth=enabled</code> and <code>wlan0</code> bind IP in <code>/data/local/tmp/flip4-bridge.log</code>, and verify Wi-Fi AP Isolation is disabled for TCP ports <code>18765</code> and <code>18766</code>.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q6</div>
+    <h3>Audio echo during calls or the caller cannot hear AI voice.</h3>
+    <p>Check <code>bridge.samsung_uplink_mode: "translation_tx_mute"</code>, enable <code>bridge.mute_mic_during_call: true</code> if needed, and tune <code>gateway.aec_enabled: true</code> with <code>aec_stream_delay_ms</code> between <code>80</code> and <code>140</code>. Test non-call audio with <code>POST http://127.0.0.1:18780/calls/test-tone</code> (<code>{"allow_probe_mode": true}</code>) or <code>bash android-bridge/scripts/verify_bridge.sh</code>.</p>
+  </div>
+
+  <div class="try">
+    <div class="label">Final Pre-Launch Checklist</div>
+    <h3>Confirm end-to-end readiness</h3>
+    <ol>
+      <li><strong>Run <code>uv run pytest -v</code>:</strong> Verify all Python tests, Java <code>d8</code> zero-anonymous-class checks, and JVM self-tests pass.</li>
+      <li><strong>Place a whitelisted test call:</strong> Verify greeting → barge-in interruption → <code>end_call</code> → <code>uv run flip4-call-agent calls --detail &lt;call_id&gt;</code>.</li>
+      <li><strong>Promote policy carefully:</strong> Update <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> from <code>whitelist</code> to <code>all</code> or <code>non_contacts</code> when ready.</li>
+    </ol>
+  </div>
+
+  <div class="meta">
+    <span>Android Call Agent v1.0 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub Repository</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">MANUAL.md (KO)</a></span>
+    <span><a href="index.html?lang=en">Back to Landing Page</a></span>
+  </div>
+</div>
+</body>
+</html>

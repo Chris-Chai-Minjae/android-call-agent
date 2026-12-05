@@ -2,6 +2,8 @@
 
 이 문서는 루팅된 삼성 Android(12~14) 단말과 Python LiveKit 에이전트를 연결해 **한국어 AI 전화 응대 + SMS/LMS/채팅+(RCS) 자동 응대** 시스템을 처음부터 구축·운영하는 방법을 단계별로 안내합니다.
 
+> 웹 버전 소개 및 단계별 가이드: [GitHub Pages](https://chris-chai-minjae.github.io/android-call-agent/) · [설치·운영 가이드 (한국어)](https://chris-chai-minjae.github.io/android-call-agent/guide.html) · [Setup Guide (English)](https://chris-chai-minjae.github.io/android-call-agent/guide.en.html)
+
 ---
 
 ## 목차

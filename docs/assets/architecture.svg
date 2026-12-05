@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 264" width="1120" height="264" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Android Call Agent 4-stage architecture</title>
+  <desc id="arch-desc">Caller connects via VoLTE and SMS/LMS/RCS to a Rooted Samsung Android 12-14 device (:18765/:18766), bridged over USB ADB or LAN token to Python CallGateway (AEC3, Policy, SQLite, SmsResponder), and routed over LiveKit WebRTC and stdio to AgentWorker and MCP Server.</desc>
+  <style>
+    svg {
+      --bg: #ffffff;
+      --surface: #f5f6f7;
+      --ink: #1a2026;
+      --muted: #555f69;
+      --border: #d5dce2;
+      --accent: #2a6699;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --bg: #181c20;
+        --surface: #22272d;
+        --ink: #f2f5f7;
+        --muted: #a6b2bd;
+        --border: #3a444e;
+        --accent: #8dc4f0;
+      }
+    }
+    .canvas { fill: var(--bg); }
+    .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+    .tag { fill: var(--accent); font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; }
+    .title { fill: var(--ink); font: 700 16px/1.3 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .sub { fill: var(--muted); font: 500 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .link-line { stroke: var(--accent); stroke-width: 2; fill: none; }
+    .link-label { fill: var(--muted); font: 600 11px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .arrow { fill: var(--accent); }
+  </style>
+  <defs>
+    <marker id="arr-end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M1,1 L7,4 L1,7 Z" class="arrow"/>
+    </marker>
+    <marker id="arr-start" markerWidth="8" markerHeight="8" refX="1" refY="4" orient="auto">
+      <path d="M7,1 L1,4 L7,7 Z" class="arrow"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="264" rx="12" class="canvas"/>
+
+  <!-- Node 1 -->
+  <rect x="20" y="42" width="224" height="180" rx="10" class="card"/>
+  <text x="40" y="76" class="tag">01 · CALLER</text>
+  <text x="40" y="114" class="title">Caller Handset</text>
+  <text x="40" y="142" class="sub">VoLTE Voice Call</text>
+  <text x="40" y="164" class="sub">SMS / LMS / RCS</text>
+  <text x="40" y="196" class="sub">PSTN · Carrier SIM</text>
+
+  <!-- Connector 1 -> 2 -->
+  <line x1="252" y1="132" x2="294" y2="132" class="link-line" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <text x="273" y="108" text-anchor="middle" class="link-label">Telephony</text>
+  <text x="273" y="158" text-anchor="middle" class="link-label">Rx / Tx</text>
+
+  <!-- Node 2 -->
+  <rect x="302" y="42" width="236" height="180" rx="10" class="card"/>
+  <text x="322" y="76" class="tag">02 · DEVICE BRIDGE</text>
+  <text x="322" y="114" class="title">Rooted Samsung</text>
+  <text x="322" y="136" class="title">Android 12–14</text>
+  <text x="322" y="164" class="sub">Magisk root · :18765</text>
+  <text x="322" y="186" class="sub">Audio TCP :18766</text>
+  <text x="322" y="206" class="sub">flip4-bridge.dex</text>
+
+  <!-- Connector 2 -> 3 -->
+  <line x1="546" y1="132" x2="588" y2="132" class="link-line" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <text x="567" y="108" text-anchor="middle" class="link-label">USB ADB</text>
+  <text x="567" y="158" text-anchor="middle" class="link-label">LAN Token</text>
+
+  <!-- Node 3 -->
+  <rect x="596" y="42" width="236" height="180" rx="10" class="card"/>
+  <text x="616" y="76" class="tag">03 · GATEWAY</text>
+  <text x="616" y="114" class="title">Python CallGateway</text>
+  <text x="616" y="142" class="sub">WebRTC AEC3 · 16kHz</text>
+  <text x="616" y="164" class="sub">Policy · SQLite ledger</text>
+  <text x="616" y="186" class="sub">SmsResponder · :18780</text>
+  <text x="616" y="206" class="sub">data/calls.db</text>
+
+  <!-- Connector 3 -> 4 -->
+  <line x1="840" y1="132" x2="882" y2="132" class="link-line" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
+  <text x="861" y="108" text-anchor="middle" class="link-label">WebRTC</text>
+  <text x="861" y="158" text-anchor="middle" class="link-label">stdio MCP</text>
+
+  <!-- Node 4 -->
+  <rect x="890" y="42" width="210" height="180" rx="10" class="card"/>
+  <text x="910" y="76" class="tag">04 · AI &amp; MCP</text>
+  <text x="910" y="114" class="title">LiveKit AgentWorker</text>
+  <text x="910" y="136" class="title">+ MCP Server</text>
+  <text x="910" y="164" class="sub">Realtime / Pipeline</text>
+  <text x="910" y="186" class="sub">call-control channel</text>
+  <text x="910" y="206" class="sub">11 stdio MCP tools</text>
+</svg>

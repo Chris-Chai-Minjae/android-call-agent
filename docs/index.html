@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <meta name="description" content="Android Call Agent는 별도 SIP 트렁크 없이 루팅된 삼성 Android 12~14 기기와 LiveKit Agents로 한국어 AI 전화·SMS/LMS/RCS 자동 응대를 구축하는 오픈소스 스타터입니다.">
+  <title>Android Call Agent — 루팅 삼성 Android + LiveKit 한국어 AI 전화·문자 브리지</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: oklch(1 0 0);
+      --surface: oklch(.9702 0 0);
+      --fg: oklch(.1477 .004 228.8);
+      --muted: oklch(.5158 .0099 225.2);
+      --border: oklch(.9042 .0051 228.8);
+      --accent: oklch(.4652 .0937 244.5);
+      --radius: 12px;
+      --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: oklch(.1854 .0052 248.1);
+        --surface: oklch(.2417 .0073 248.1);
+        --fg: oklch(.9754 .0011 197.1);
+        --muted: oklch(.7557 .009 225.1);
+        --border: oklch(.3448 .0086 233.9);
+        --accent: oklch(.8101 .0815 238.5);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--font); overflow-wrap: anywhere; }
+    button { font: inherit; cursor: pointer; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { text-decoration-thickness: 2px; }
+    :is(a, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+    .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 100; padding: 10px 16px; border-radius: 8px; background: var(--fg); color: var(--bg); font-weight: 700; text-decoration: none; }
+    .skip-link:focus-visible { left: 16px; }
+    .shell { width: min(100% - 48px, 1120px); margin-inline: auto; }
+    .site-header { border-bottom: 1px solid var(--border); }
+    .header-inner { min-height: 68px; display: flex; align-items: center; gap: 24px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--fg); font-size: 18px; font-weight: 750; letter-spacing: -.035em; text-decoration: none; flex-shrink: 0; }
+    .brand img { display: block; width: 28px; height: 28px; }
+    .nav { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; margin-left: auto; }
+    .nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .nav a:hover { color: var(--fg); }
+    .language { display: flex; gap: 2px; min-inline-size: 0; margin: 0; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); flex-shrink: 0; }
+    .language button { min-width: 44px; min-height: 44px; padding-inline: 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .language button[aria-pressed="true"] { background: var(--bg); color: var(--fg); outline: 1px solid var(--border); }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 56px; align-items: center; padding-block: 88px 80px; }
+    .eyebrow, .kicker { margin: 0 0 14px; color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { max-width: 14ch; margin-bottom: 20px; font-size: clamp(34px, 4.3vw, 56px); line-height: 1.15; letter-spacing: -.045em; word-break: keep-all; }
+    .lead { max-width: 52ch; color: var(--muted); font-size: 17px; line-height: 1.65; word-break: keep-all; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; color: var(--fg); background: var(--surface); font-weight: 700; text-align: center; text-decoration: none; }
+    .button:hover { border-color: var(--muted); background: var(--bg); }
+    .button.primary { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+    .button.primary:hover { border-color: var(--accent); }
+    .hero-note { margin: 16px 0 0; color: var(--muted); font-size: 13px; word-break: keep-all; }
+    .preview { margin: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
+    .preview-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
+    .preview-head span:last-child { color: var(--muted); font-weight: 500; font-family: var(--mono); font-size: 12px; }
+    .preview-body { padding: 22px 24px; }
+    .preview-label { color: var(--muted); font: 12px/1.5 var(--mono); }
+    .preview h2 { margin: 10px 0 8px; font-size: 21px; line-height: 1.35; letter-spacing: -.025em; word-break: keep-all; }
+    .preview p { margin-bottom: 18px; color: var(--muted); font-size: 14px; word-break: keep-all; }
+    .source-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); font-size: 13px; align-items: baseline; }
+    .source-row span { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+    .source-row strong { font-weight: 650; font-family: var(--mono); font-size: 12.5px; }
+    section.section { padding-block: 72px; border-top: 1px solid var(--border); scroll-margin-top: 24px; }
+    .section-head { max-width: 740px; margin-bottom: 32px; }
+    .section h2 { margin-bottom: 12px; font-size: clamp(26px, 3vw, 36px); line-height: 1.22; letter-spacing: -.035em; word-break: keep-all; }
+    .section-head p { margin-bottom: 0; color: var(--muted); font-size: 16px; word-break: keep-all; }
+    .flow { margin: 0 0 32px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+    .flow-image { aspect-ratio: 1120 / 264; overflow: hidden; }
+    .flow-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .flow-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0 0; padding: 0; list-style: none; }
+    .flow-stages li { font-size: 13px; font-weight: 650; line-height: 1.45; text-align: center; word-break: keep-all; }
+    .flow-stages span { display: block; color: var(--accent); font: 700 11px/1.5 var(--mono); }
+    .flow-note { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; word-break: keep-all; }
+    .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .step { padding: 22px; border: 1px solid var(--border); border-radius: var(--radius); }
+    .step .number { display: block; margin-bottom: 20px; color: var(--accent); font: 700 12px/1 var(--mono); }
+    .step h3 { margin-bottom: 8px; font-size: 17px; line-height: 1.35; word-break: keep-all; }
+    .step p { margin-bottom: 0; color: var(--muted); font-size: 14px; word-break: keep-all; }
+    .fact p { margin-bottom: 0; color: var(--muted); font-size: 14px; word-break: keep-all; }
+    .split { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: 48px; align-items: start; }
+    .split > div:first-child p { color: var(--muted); word-break: keep-all; }
+    .checklist { margin: 0 0 18px; padding-left: 18px; color: var(--muted); font-size: 14px; }
+    .checklist li { margin-bottom: 6px; word-break: keep-all; }
+    .code-wrap { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+    .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--border); font: 600 12px/1.4 var(--mono); color: var(--muted); }
+    .copy-btn { min-height: 44px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 700; }
+    .copy-btn:hover { border-color: var(--muted); }
+    .code-block { margin: 0; padding: 18px 20px; background: var(--surface); font: 12.5px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .code-solo { margin: 0; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font: 12.5px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .detail { margin-top: 14px; color: var(--muted); font-size: 13px; word-break: keep-all; }
+    .table-wrap { margin-top: 24px; border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; text-align: left; }
+    caption { padding: 14px 18px 10px; font-weight: 700; font-size: 13px; color: var(--muted); text-align: left; border-bottom: 1px solid var(--border); }
+    th, td { padding: 12px 18px; border-top: 1px solid var(--border); vertical-align: top; word-break: keep-all; }
+    thead th { border-top: 0; background: var(--surface); font-size: 12px; color: var(--muted); font-weight: 700; }
+    code { font-family: var(--mono); font-size: .9em; padding: 1px 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); }
+    pre code { padding: 0; border: 0; background: transparent; font-size: inherit; }
+    .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+    .fact { padding-block: 18px; border-top: 1px solid var(--border); }
+    .fact strong { display: block; margin-bottom: 4px; font-size: 15px; word-break: keep-all; }
+    .notice { margin-top: 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13.5px; color: var(--muted); word-break: keep-all; }
+    .status { padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    .status p:last-child { margin-bottom: 0; color: var(--muted); word-break: keep-all; }
+    .footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; padding-block: 28px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+    .footer-links a { display: inline-flex; align-items: center; min-height: 44px; }
+    @media (max-width: 800px) {
+      .hero { grid-template-columns: 1fr; gap: 36px; padding-block: 64px; }
+      .hero h1 { max-width: 17ch; }
+      .split { grid-template-columns: 1fr; gap: 20px; }
+    }
+    @media (max-width: 600px) {
+      .shell { width: min(100% - 32px, 1120px); }
+      .header-inner { min-height: 64px; gap: 12px; flex-wrap: wrap; padding-block: 8px; }
+      .nav { order: 3; width: 100%; gap: 14px; margin-left: 0; padding-bottom: 4px; }
+      .language { margin-left: auto; }
+      .hero { padding-block: 48px; }
+      .lead { font-size: 16px; }
+      .source-row { grid-template-columns: 80px minmax(0, 1fr); }
+      .flow { padding: 12px; }
+      .flow-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .flow-stages li { text-align: left; }
+      .steps, .facts { grid-template-columns: 1fr; }
+      section.section { padding-block: 52px; }
+      .preview-body { padding: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#top">본문으로 건너뛰기 / Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#top" aria-label="Android Call Agent home">
+        <img src="assets/logo.svg" width="28" height="28" alt="" aria-hidden="true">
+        <span>Android Call Agent</span>
+      </a>
+      <nav class="nav" aria-label="Main navigation">
+        <a href="#architecture" data-ko="아키텍처" data-en="Architecture">아키텍처</a>
+        <a href="#start" data-ko="5분 시작" data-en="Quick Start">5분 시작</a>
+        <a href="#messaging" data-ko="문자·RCS" data-en="Messaging">문자·RCS</a>
+        <a href="#wireless" data-ko="무선 운영" data-en="24/7 LAN">무선 운영</a>
+        <a href="#mcp" data-ko="MCP" data-en="MCP">MCP</a>
+        <a href="#safety" data-ko="안전성" data-en="Safety">안전성</a>
+      </nav>
+      <fieldset class="language">
+        <legend class="visually-hidden">Language / 언어</legend>
+        <button type="button" data-switch="ko" aria-pressed="true" aria-label="한국어로 보기">한국어</button>
+        <button type="button" data-switch="en" aria-pressed="false" aria-label="View in English">EN</button>
+      </fieldset>
+    </div>
+  </header>
+
+  <main id="top" tabindex="-1">
+    <div data-locale="ko">
+      <div class="shell hero">
+        <div>
+          <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
+          <h1>SIP 트렁크 없이<br>삼성 폰으로 여는 AI 전화·문자 브리지.</h1>
+          <p class="lead">유심이 꽂힌 루팅된 삼성 Android(12~14, Magisk) 기기와 LiveKit Agents를 연결해 한국어 양방향 AI 전화 응대 및 SMS/LMS/채팅+(RCS) 자동 응대를 수행합니다. <code>config.yaml</code>의 <code>persona</code>만 바꾸면 업종에 맞게 즉시 적용됩니다.</p>
+          <div class="actions">
+            <a class="button primary" href="#start">5분 빠른 시작</a>
+            <a class="button" href="guide.html">설치·운영 가이드 ↗</a>
+            <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
+          </div>
+          <p class="hero-note">v1.0 스타터 · 삼성 Android 12~14 + Magisk root · Galaxy Z Flip 4 실기기 검증</p>
+        </div>
+        <figure class="preview" aria-label="런타임 브리지 및 안전 정책 요약">
+          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.0 Starter</span></div>
+          <div class="preview-body">
+            <span class="preview-label">SYSTEM SUMMARY · GALAXY Z FLIP 4 VERIFIED</span>
+            <h2>전화·문자·에코 제어까지<br>단일 Python + Android 브리지로.</h2>
+            <p>별도 VoIP 회선 계약 없이 실제 이동통신망(VoLTE · SMS/LMS/RCS)을 그대로 에이전트에 연결합니다.</p>
+            <div class="source-row"><span>Bridge</span><strong>:18765 (HTTP/WS) · :18766 (TCP PCM)</strong></div>
+            <div class="source-row"><span>Audio</span><strong>16kHz 16-bit mono PCM + WebRTC AEC3</strong></div>
+            <div class="source-row"><span>Messaging</span><strong>SMS &lt;=80B · LMS 1-PDU · RCS/MMS</strong></div>
+            <div class="source-row"><span>Policy</span><strong>disabled -&gt; whitelist (safe default)</strong></div>
+          </div>
+        </figure>
+      </div>
+
+      <section class="section" id="architecture"><div class="shell">
+        <div class="section-head">
+          <p class="kicker">아키텍처</p>
+          <h2>발신자부터 AI 워커까지 4단계 파이프라인.</h2>
+          <p>Android 단말의 <code>app_process64</code> 루트 데몬(<code>/data/local/tmp/flip4-bridge.dex</code>)이 오디오와 문자를 중계하고, Python <code>CallGateway</code>(<code>127.0.0.1:18780</code>)가 정책·AEC3·SQLite 원장·LiveKit 연결을 전담합니다.</p>
+        </div>
+        <figure class="flow">
+          <div class="flow-image"><img src="assets/architecture.svg" width="1120" height="264" loading="lazy" decoding="async" alt="발신자 단말에서 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server로 이어지는 4단계 아키텍처"></div>
+          <figcaption>
+            <ol class="flow-stages">
+              <li><span>01</span>Caller (VoLTE · SMS/LMS/RCS)</li>
+              <li><span>02</span>Rooted Samsung Android 12–14 (:18765/:18766)</li>
+              <li><span>03</span>Python CallGateway (AEC3 · Policy · SQLite · SmsResponder)</li>
+              <li><span>04</span>LiveKit AgentWorker + MCP Server</li>
+            </ol>
+            <p class="flow-note">USB ADB 포트 포워딩(<code>127.0.0.1</code>)과 Wi-Fi LAN 토큰 인증 모드를 모두 지원하며, 통화 종료 시 <code>data/calls.db</code> 저장 및 선택형 <code>admin_webhook</code>(`schema_version: "1.0"`) 전송을 수행합니다.</p>
+          </figcaption>
+        </figure>
+        <div class="steps">
+          <div class="step">
+            <span class="number">01 / NO-SIP TELEPHONY</span>
+            <h3>삼성 단말 직접 통화 브리지</h3>
+            <p><code>TelecomController</code>와 <code>TelephonyAudioEngine</code>이 <code>TYPE_TELEPHONY</code> Rx/Tx 오디오를 <code>16kHz</code> PCM(20ms=640B)으로 스트리밍하며, <code>translation_tx_mute</code> Uplink와 WebRTC AEC3(10ms)를 결합합니다.</p>
+          </div>
+          <div class="step">
+            <span class="number">02 / KOREAN CARRIER</span>
+            <h3>한국 통신망 SMS · LMS · RCS</h3>
+            <p><code>80B</code>(EUC-KR)·<code>68자</code> 이하 단문과 순수 Java OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> 단일 LMS를 자동 분기하며, SMS·삼성 채팅+(RCS)·MMS 3채널을 <code>3초</code>마다 폴링합니다.</p>
+          </div>
+          <div class="step">
+            <span class="number">03 / PERSONA &amp; MCP</span>
+            <h3>단일 Persona 설정 + MCP 11종</h3>
+            <p><code>config.yaml</code>의 <code>persona</code> 항목이 음성 에이전트와 <code>SmsResponder</code>에 동시에 적용됩니다. 로컬 <code>stdio</code> MCP 서버로 발신·종료·문자·정책 조회/변경을 바로 제어합니다.</p>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section" id="start"><div class="shell split">
+        <div>
+          <p class="kicker">5분 USB 빠른 시작</p>
+          <h2>USB로 연결하고 5분 안에 첫 테스트 통화를 받으세요.</h2>
+          <p>사전 준비물이 갖춰져 있으면 브리지 빌드부터 검증 스크립트, 워커·게이트웨이 기동까지 터미널에서 바로 완료됩니다.</p>
+          <ul class="checklist">
+            <li><strong>단말:</strong> 루팅된 삼성 Android 12~14 (USB 디버깅 ON · Magisk <code>su</code> 허용 · VoLTE 유심)</li>
+            <li><strong>Android SDK:</strong> JDK 11+, Platform 34 (<code>android.jar</code>), Build-Tools <code>34.0.0</code> (<code>d8</code>), <code>adb</code></li>
+            <li><strong>Python:</strong> Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) 및 <code>uv</code></li>
+            <li><strong>LiveKit:</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code></li>
+          </ul>
+          <p><a href="guide.html">단계별 한국어 가이드 보기 ↗</a></p>
+        </div>
+        <div>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>Quick Start (USB ADB)</span>
+              <button type="button" class="copy-btn" data-copy-target="quickstart-ko">복사</button>
+            </div>
+            <pre class="code-block" id="quickstart-ko"><code>git clone https://github.com/Chris-Chai-Minjae/android-call-agent.git
+cd android-call-agent
+cp .env.example .env
+cp config.example.yaml config.yaml
+uv sync
+
+export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;
+bash android-bridge/scripts/build_and_deploy.sh
+bash android-bridge/scripts/verify_bridge.sh
+
+# 터미널 1 — LiveKit AgentWorker
+uv run flip4-call-agent agent --mode start
+
+# 터미널 2 — CallGateway (:18780)
+uv run flip4-call-agent gateway</code></pre>
+          </div>
+          <p class="detail" aria-live="polite" data-copy-status="quickstart-ko"></p>
+          <p class="detail">첫 테스트 전에 <code>config.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code>를 <code>whitelist</code>로 바꾸고 본인 번호만 등록하세요. 기동 후 <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s http://127.0.0.1:18765/sms/status</code>, <code>uv run flip4-call-agent status</code>로 상태를 확인할 수 있습니다.</p>
+        </div>
+      </div></section>
+
+      <section class="section" id="messaging"><div class="shell">
+        <div class="section-head">
+          <p class="kicker">한국 통신망 문자 자동응대</p>
+          <h2>단문 SMS, 장문 LMS 1-PDU, 삼성 채팅+(RCS)를 한 번에 처리합니다.</h2>
+          <p>한국 통신사(SKT/KT/LGU+)는 해외 UDH 다중 분할 SMS가 누락되거나 순서가 뒤바뀌는 문제가 잦습니다. <code>SmsController.java</code>와 <code>MmsPduBuilder.java</code>는 <code>EUC-KR 80바이트</code>·<code>68자</code>를 기준으로 단문 SMS와 순수 Java OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> 단일 파트 LMS(UTF-8 <code>text/plain</code>, 최대 <code>2000B</code>)를 자동 선택합니다.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>수신 문자 3채널 폴링 구조 (`3초` 주기, 기동 시 `seedAllProviders` 기준 시딩)</caption>
+            <thead>
+              <tr>
+                <th scope="col">채널</th>
+                <th scope="col">Content URI</th>
+                <th scope="col"><code>bridge_sms_id</code> 오프셋</th>
+                <th scope="col">특징 및 안전 가드</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>SMS</strong> (단문)</td>
+                <td><code>content://sms/inbox</code> (<code>type=1</code>)</td>
+                <td><code>0 + _id</code></td>
+                <td><code>SmsManager.sendTextMessage()</code> 우선, 실패 시 <code>ISms</code> Binder 리플렉션 폴백</td>
+              </tr>
+              <tr>
+                <td><strong>삼성 채팅+ (RCS)</strong></td>
+                <td><code>content://im/chat</code> (<code>type=1</code>)</td>
+                <td><code>1,000,000,000 + _id</code></td>
+                <td>삼성 기본 메시지 앱의 RCS 텍스트 메시지 수신 감지 및 <code>data/calls.db</code> 중복 차단</td>
+              </tr>
+              <tr>
+                <td><strong>LMS / MMS</strong></td>
+                <td><code>content://mms/inbox</code> (<code>msg_box=1</code>)</td>
+                <td><code>2,000,000,000 + _id</code></td>
+                <td><code>content://mms/part</code> 본문 추출(빈 본문 지연 재시도 최대 2회), <code>content://mms/drm</code> 스테이징 후 자동 정리</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="facts">
+          <div class="fact">
+            <strong>단축번호 · OTP 자동 무시</strong>
+            <p><code>ignore_shortcodes: true</code>일 때 <code>010</code>으로 시작하는 10자리 이상 휴대폰 번호만 응대하며, <code>[Web발신]</code>, <code>인증번호</code>, <code>OTP</code>, <code>보안코드</code>, <code>본인확인</code> 포함 문자는 무시합니다.</p>
+          </div>
+          <div class="fact">
+            <strong>발송 상한 및 중복 방지</strong>
+            <p><code>calls.db</code>의 <code>bridge_sms_id</code> <code>UNIQUE</code> 제약으로 중복 폴링을 막고, <code>max_outbound_per_hour</code>(20), <code>max_replies_per_sender_per_hour</code>(5), <code>max_agent_sms_per_call</code>(2)을 강제합니다.</p>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section" id="wireless"><div class="shell split">
+        <div>
+          <p class="kicker">24시간 무인 무선 운영</p>
+          <h2>Linux · Proxmox LXC와 Magisk로 USB 없이 상시 운영하세요.</h2>
+          <p>무인 서버 환경에서는 단말에 공유기 DHCP 고정 IP를 할당하고 Magisk <code>service.d</code> 부팅 스크립트(<code>99-flip4-bridge.sh</code>)로 재부팅 후 브리지를 자동 기동합니다. 스크립트는 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4 할당을 대기한 뒤 <code>flip4-bridge.dex</code>를 실행합니다.</p>
+          <p><code>127.0.0.1</code>이 아닌 LAN IP 바인딩 시에는 비어 있지 않은 <code>/data/local/tmp/flip4-bridge.token</code>이 없으면 기동을 거부하며, HTTP/WS는 <code>Authorization: Bearer</code>, 오디오 TCP 소켓은 첫 프레임 <code>CTRL_AUTH (0x08)</code>로 검증합니다. 상시 충전 시 <code>enable_battery_protect.sh</code>로 80% 충전 상한을 권장합니다.</p>
+        </div>
+        <div>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>LAN Token + Magisk + systemd</span>
+              <button type="button" class="copy-btn" data-copy-target="wireless-ko">복사</button>
+            </div>
+            <pre class="code-block" id="wireless-ko"><code># 1) 64자 hex 공유 토큰 생성 후 단말 저장 (chmod 600)
+TOKEN="$(openssl rand -hex 32)"
+adb -s &lt;YOUR_ADB_SERIAL&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+
+# 2) Magisk 부팅 자동 기동 및 80% 배터리 보호
+adb -s &lt;YOUR_ADB_SERIAL&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
+adb -s &lt;YOUR_ADB_SERIAL&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
+bash android-bridge/scripts/enable_battery_protect.sh
+
+# 3) 서버 /etc/flip4-call-agent/ 배포 (deploy/config.lxc.example.yaml, .service)
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
+sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+          </div>
+          <p class="detail" aria-live="polite" data-copy-status="wireless-ko"></p>
+        </div>
+      </div></section>
+
+      <section class="section" id="mcp"><div class="shell split">
+        <div>
+          <p class="kicker">음성 파이프라인 &amp; MCP</p>
+          <h2>Realtime · Pipeline 음성과 11종 stdio MCP 도구.</h2>
+          <p><code>voice_pipeline.mode</code>에서 저지연 <code>realtime</code>(<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code>, LiveKit Inference) 또는 모듈형 <code>pipeline</code>(<code>deepgram/nova-3</code> / <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD)을 선택할 수 있습니다.</p>
+          <p>통화 중 AI 워커는 <code>end_call</code>, <code>send_sms_to_caller</code>, <code>check_consultation_availability</code> 도구를 실행하며, 바지인 감지 시 <code>flush_uplink</code>로 즉시 응대 음성을 비웁니다.</p>
+          <div class="notice"><strong>후속 업데이트 안내:</strong> <code>v1.0</code> 스타터는 <code>flip4-call-agent mcp</code> 기반 로컬 <code>stdio</code> MCP 도구 11종을 제공합니다. 확장 원격/허브 MCP 연동은 다음 릴리스로 준비 중입니다.</div>
+        </div>
+        <div>
+          <div class="facts">
+            <div class="fact">
+              <strong>통화 제어 · 조회 (5종)</strong>
+              <p><code>make_call</code>, <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
+            </div>
+            <div class="fact">
+              <strong>수신 · 문자 제어 (6종)</strong>
+              <p><code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
+            </div>
+          </div>
+          <pre class="code-solo"><code>{
+  "mcpServers": {
+    "android-call-agent": {
+      "command": "uv",
+      "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"]
+    }
+  }
+}</code></pre>
+          <p class="detail">Claude Code(<code>.mcp.json</code>) 또는 Claude Desktop에 등록하면 <code>src/flip4_call_agent/mcp_server.py</code>의 11종 도구를 바로 호출할 수 있습니다.</p>
+        </div>
+      </div></section>
+
+      <section class="section" id="safety"><div class="shell split">
+        <div>
+          <p class="kicker">안전성 및 신뢰성</p>
+          <h2>실전화 테스트를 전제로 설계된 기본 가드레일.</h2>
+          <p>운영 실수로 불특정 다수에게 AI 전화·문자가 응답되지 않도록 보수적인 기본값과 로컬 원장, 빌드 검증을 포함합니다.</p>
+        </div>
+        <div>
+          <div class="facts">
+            <div class="fact">
+              <strong>수신 기본값 <code>disabled</code></strong>
+              <p><code>config.example.yaml</code>과 <code>deploy/config.lxc.example.yaml</code>의 <code>inbound.mode</code>, <code>sms.inbound_reply_mode</code>는 모두 <code>disabled</code>입니다. <code>whitelist</code> 검증 후 전환하세요.</p>
+            </div>
+            <div class="fact">
+              <strong>삼성 <code>***********</code> 마스킹 보존</strong>
+              <p>One UI에서 <code>ACTIVE</code> 전환 직후 번호가 마스킹되어도 <code>TelecomController.java</code>와 <code>CallGateway._handle_active</code>가 <code>RINGING</code> 단계에 prewarm된 실제 발신번호를 보존합니다.</p>
+            </div>
+            <div class="fact">
+              <strong>로컬 SQLite 원장 (<code>data/calls.db</code>)</strong>
+              <p>통화 이력, 대화 전문, <code>webhook_status</code>(<code>pending</code>·<code>sent</code>·<code>failed</code>·<code>skipped</code>), 중복 제거된 <code>sms_messages</code>가 로컬에 안전하게 보관됩니다.</p>
+            </div>
+            <div class="fact">
+              <strong><code>d8</code> 익명 클래스 0건 검증</strong>
+              <p><code>build_and_deploy.sh</code>와 <code>uv run pytest -v</code>가 <code>*$[0-9]*.class</code> 0건 및 JVM 셀프 테스트(<code>BridgeAuthSelfTest</code> 등)를 자동 검증합니다.</p>
+            </div>
+            <div class="fact">
+              <strong>비밀값 <code>.gitignore</code> 보호</strong>
+              <p><code>.env</code>, <code>config.yaml</code>, <code>data/</code>, <code>*.db</code>, <code>*.log</code>, <code>android-bridge/build/</code>가 저장소 추적에서 제외됩니다.</p>
+            </div>
+            <div class="fact">
+              <strong>에코 제거 및 비통화 프로브</strong>
+              <p>WebRTC AEC3(10ms 16kHz reverse/near stream)과 <code>verify_bridge.sh</code>(<code>/audio/probe</code>, WS <code>/events</code>, TCP <code>CTRL_PING</code>)로 통화 전 품질을 점검할 수 있습니다.</p>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section"><div class="shell status">
+        <p class="kicker">릴리스 상태</p>
+        <h2>v1.0 Starter · MIT License.</h2>
+        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB ADB 및 24시간 무선 LAN 브리지, Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), 로컬 11종 <code>stdio</code> MCP 도구를 포함하며, 확장 원격 MCP 허브는 후속 업데이트로 제공될 예정입니다.</p>
+      </div></section>
+    </div>
+
+    <div data-locale="en" hidden>
+      <div class="shell hero">
+        <div>
+          <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
+          <h1>Korean AI voice &amp; SMS/RCS<br>over a rooted Samsung phone.</h1>
+          <p class="lead">No VoIP SIP trunk required. Connect a rooted Samsung Android (12–14, Magisk) handset with an active SIM to LiveKit Agents for bidirectional Korean AI calls and SMS/LMS/Chat+ (RCS) auto-replies. Customize only the <code>persona</code> block in <code>config.yaml</code>.</p>
+          <div class="actions">
+            <a class="button primary" href="#start-en">5-Minute Quick Start</a>
+            <a class="button" href="guide.en.html">Setup &amp; Ops Guide ↗</a>
+            <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
+          </div>
+          <p class="hero-note">v1.0 Starter · Samsung Android 12–14 + Magisk root · Verified on Galaxy Z Flip 4</p>
+        </div>
+        <figure class="preview" aria-label="Runtime bridge and safety policy summary">
+          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.0 Starter</span></div>
+          <div class="preview-body">
+            <span class="preview-label">SYSTEM SUMMARY · GALAXY Z FLIP 4 VERIFIED</span>
+            <h2>Telephony audio, Korean SMS/LMS/RCS,<br>and AEC3 in one starter stack.</h2>
+            <p>Bridges real carrier VoLTE calls and Samsung messaging directly to LiveKit Agents and local MCP tools.</p>
+            <div class="source-row"><span>Bridge</span><strong>:18765 (HTTP/WS) · :18766 (TCP PCM)</strong></div>
+            <div class="source-row"><span>Audio</span><strong>16kHz 16-bit mono PCM + WebRTC AEC3</strong></div>
+            <div class="source-row"><span>Messaging</span><strong>SMS &lt;=80B · LMS 1-PDU · RCS/MMS</strong></div>
+            <div class="source-row"><span>Policy</span><strong>disabled -&gt; whitelist (safe default)</strong></div>
+          </div>
+        </figure>
+      </div>
+
+      <section class="section" id="architecture-en"><div class="shell">
+        <div class="section-head">
+          <p class="kicker">Architecture</p>
+          <h2>Four stages from carrier SIM to AI worker.</h2>
+          <p>An on-device <code>app_process64</code> root daemon (<code>/data/local/tmp/flip4-bridge.dex</code>) relays call control, PCM audio, and SMS/LMS/RCS while Python <code>CallGateway</code> (<code>127.0.0.1:18780</code>) enforces policy, WebRTC AEC3, SQLite logging, and LiveKit dispatch.</p>
+        </div>
+        <figure class="flow">
+          <div class="flow-image"><img src="assets/architecture.svg" width="1120" height="264" loading="lazy" decoding="async" alt="Four-stage architecture flowing from Caller handset to Rooted Samsung Android 12-14, Python CallGateway, and LiveKit AgentWorker plus MCP Server"></div>
+          <figcaption>
+            <ol class="flow-stages">
+              <li><span>01</span>Caller (VoLTE · SMS/LMS/RCS)</li>
+              <li><span>02</span>Rooted Samsung Android 12–14 (:18765/:18766)</li>
+              <li><span>03</span>Python CallGateway (AEC3 · Policy · SQLite · SmsResponder)</li>
+              <li><span>04</span>LiveKit AgentWorker + MCP Server</li>
+            </ol>
+            <p class="flow-note">Supports both USB ADB port forwarding (<code>127.0.0.1</code>) and Wi-Fi LAN token authentication, storing calls locally in <code>data/calls.db</code> and optionally posting to <code>admin_webhook</code> (<code>schema_version: "1.0"</code>).</p>
+          </figcaption>
+        </figure>
+        <div class="steps">
+          <div class="step">
+            <span class="number">01 / NO-SIP TELEPHONY</span>
+            <h3>Samsung Telephony Bridge</h3>
+            <p><code>TelecomController</code> and <code>TelephonyAudioEngine</code> stream <code>TYPE_TELEPHONY</code> Rx/Tx audio at <code>16kHz</code> mono PCM (20ms=640B) using <code>translation_tx_mute</code> uplink and 10ms WebRTC AEC3.</p>
+          </div>
+          <div class="step">
+            <span class="number">02 / KOREAN CARRIER</span>
+            <h3>SMS · LMS 1-PDU · Samsung RCS</h3>
+            <p>Splits outbound texts at <code>80B</code> EUC-KR / <code>68</code> chars between SMS and a pure Java OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> single-part LMS PDU, and polls SMS, Samsung Chat+ (RCS), and MMS every <code>3s</code>.</p>
+          </div>
+          <div class="step">
+            <span class="number">03 / PERSONA &amp; MCP</span>
+            <h3>Shared Persona + 11 MCP Tools</h3>
+            <p>Editing <code>persona</code> in <code>config.yaml</code> updates both the voice agent and <code>SmsResponder</code>. A local <code>stdio</code> MCP server exposes 11 tools for calls, SMS, and policies.</p>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section" id="start-en"><div class="shell split">
+        <div>
+          <p class="kicker">5-Minute USB Quick Start</p>
+          <h2>Deploy over USB ADB and verify in minutes.</h2>
+          <p>With the Android build toolchain and LiveKit credentials ready, you can build the DEX bridge, verify audio/WS/TCP paths, and launch both processes cleanly.</p>
+          <ul class="checklist">
+            <li><strong>Handset:</strong> Rooted Samsung Android 12–14 (USB debugging ON, Magisk <code>su</code> allowed, VoLTE SIM)</li>
+            <li><strong>Android SDK:</strong> JDK 11+, Platform 34 (<code>android.jar</code>), Build-Tools <code>34.0.0</code> (<code>d8</code>), <code>adb</code></li>
+            <li><strong>Python:</strong> Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) and <code>uv</code></li>
+            <li><strong>LiveKit:</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code></li>
+          </ul>
+          <p><a href="guide.en.html">Read the step-by-step English guide ↗</a></p>
+        </div>
+        <div>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>Quick Start (USB ADB)</span>
+              <button type="button" class="copy-btn" data-copy-target="quickstart-en">Copy</button>
+            </div>
+            <pre class="code-block" id="quickstart-en"><code>git clone https://github.com/Chris-Chai-Minjae/android-call-agent.git
+cd android-call-agent
+cp .env.example .env
+cp config.example.yaml config.yaml
+uv sync
+
+export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;
+bash android-bridge/scripts/build_and_deploy.sh
+bash android-bridge/scripts/verify_bridge.sh
+
+# Terminal 1 — LiveKit AgentWorker
+uv run flip4-call-agent agent --mode start
+
+# Terminal 2 — CallGateway (:18780)
+uv run flip4-call-agent gateway</code></pre>
+          </div>
+          <p class="detail" aria-live="polite" data-copy-status="quickstart-en"></p>
+          <p class="detail">Before live testing, set <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> to <code>whitelist</code> in <code>config.yaml</code> with only your test number. Check runtime state with <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s http://127.0.0.1:18765/sms/status</code>, and <code>uv run flip4-call-agent status</code>.</p>
+        </div>
+      </div></section>
+
+      <section class="section" id="messaging-en"><div class="shell">
+        <div class="section-head">
+          <p class="kicker">Korean Carrier Messaging</p>
+          <h2>Single SMS, 1-PDU LMS, and Samsung Chat+ (RCS) built for Korean carriers.</h2>
+          <p>Korean networks (SKT/KT/LGU+) frequently drop or scramble multipart UDH SMS. <code>SmsController.java</code> and <code>MmsPduBuilder.java</code> send messages within <code>80B</code> EUC-KR and <code>68</code> chars as SMS, and encode longer messages (up to <code>2000B</code>) as a single UTF-8 <code>text/plain</code> OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> LMS PDU.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <caption>3-channel inbound polling (`3s` interval, startup baseline seeded via `seedAllProviders`)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Channel</th>
+                <th scope="col">Content URI</th>
+                <th scope="col"><code>bridge_sms_id</code> Offset</th>
+                <th scope="col">Notes &amp; Transport Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>SMS</strong></td>
+                <td><code>content://sms/inbox</code> (<code>type=1</code>)</td>
+                <td><code>0 + _id</code></td>
+                <td>Tries <code>SmsManager.sendTextMessage()</code> first with automatic <code>ISms</code> Binder reflection fallback</td>
+              </tr>
+              <tr>
+                <td><strong>Samsung Chat+ (RCS)</strong></td>
+                <td><code>content://im/chat</code> (<code>type=1</code>)</td>
+                <td><code>1,000,000,000 + _id</code></td>
+                <td>Detects Samsung Messages RCS text messages and deduplicates against <code>data/calls.db</code></td>
+              </tr>
+              <tr>
+                <td><strong>LMS / MMS</strong></td>
+                <td><code>content://mms/inbox</code> (<code>msg_box=1</code>)</td>
+                <td><code>2,000,000,000 + _id</code></td>
+                <td>Extracts body from <code>content://mms/part</code> (up to 2 delayed retries); stages outbound PDU in <code>content://mms/drm</code> and cleans up</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="facts">
+          <div class="fact">
+            <strong>Shortcode &amp; OTP protection</strong>
+            <p>With <code>ignore_shortcodes: true</code>, replies only to 10+ digit <code>010</code> mobile numbers and drops messages containing <code>[Web발신]</code>, <code>인증번호</code>, <code>OTP</code>, <code>보안코드</code>, or <code>본인확인</code>.</p>
+          </div>
+          <div class="fact">
+            <strong>Dedup &amp; hourly rate limits</strong>
+            <p>A <code>UNIQUE</code> index on <code>sms_messages.bridge_sms_id</code> prevents duplicate processing, while policy enforces <code>max_outbound_per_hour</code> (20), <code>max_replies_per_sender_per_hour</code> (5), and <code>max_agent_sms_per_call</code> (2).</p>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section" id="wireless-en"><div class="shell split">
+        <div>
+          <p class="kicker">24/7 Wireless Operation</p>
+          <h2>Run headless on Linux / Proxmox LXC + Magisk boot scripts.</h2>
+          <p>For unattended servers, reserve a static router DHCP lease for the phone and install Magisk <code>/data/adb/service.d/99-flip4-bridge.sh</code>. On reboot, it waits for <code>sys.boot_completed=1</code> and a <code>wlan0</code> IPv4 address before launching <code>flip4-bridge.dex</code>.</p>
+          <p>Binding to any non-loopback address fails closed unless a non-empty 64-char hex token exists at <code>/data/local/tmp/flip4-bridge.token</code> (`chmod 600`). HTTP/WS checks <code>Authorization: Bearer</code> and the TCP audio socket validates <code>CTRL_AUTH (0x08)</code> on the first frame. Pair with <code>enable_battery_protect.sh</code> for an 80% charge cap.</p>
+        </div>
+        <div>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>LAN Token + Magisk + systemd</span>
+              <button type="button" class="copy-btn" data-copy-target="wireless-en">Copy</button>
+            </div>
+            <pre class="code-block" id="wireless-en"><code># 1) Generate 64-char hex shared token and store on handset (chmod 600)
+TOKEN="$(openssl rand -hex 32)"
+adb -s &lt;YOUR_ADB_SERIAL&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"
+
+# 2) Install Magisk boot autostart and 80% battery protection
+adb -s &lt;YOUR_ADB_SERIAL&gt; push android-bridge/scripts/magisk_service_flip4_bridge.sh /data/local/tmp/
+adb -s &lt;YOUR_ADB_SERIAL&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
+bash android-bridge/scripts/enable_battery_protect.sh
+
+# 3) Deploy systemd units (deploy/config.lxc.example.yaml, .service)
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
+sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+          </div>
+          <p class="detail" aria-live="polite" data-copy-status="wireless-en"></p>
+        </div>
+      </div></section>
+
+      <section class="section" id="mcp-en"><div class="shell split">
+        <div>
+          <p class="kicker">MCP &amp; Voice Pipeline</p>
+          <h2>Realtime or Pipeline voice plus 11 stdio MCP tools.</h2>
+          <p>Choose between low-latency <code>realtime</code> (<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> via LiveKit Inference) or modular <code>pipeline</code> (<code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD) in <code>config.yaml</code>.</p>
+          <p>During calls, the worker provides <code>end_call</code>, <code>send_sms_to_caller</code>, and <code>check_consultation_availability</code>, and clears queued uplink audio via <code>flush_uplink</code> on barge-in.</p>
+          <div class="notice"><strong>Next release roadmap:</strong> This <code>v1.0</code> starter ships 11 local <code>stdio</code> MCP tools via <code>flip4-call-agent mcp</code>. Extended remote/hub MCP integration is being prepared for a follow-up update.</div>
+        </div>
+        <div>
+          <div class="facts">
+            <div class="fact">
+              <strong>Call control &amp; history (5)</strong>
+              <p><code>make_call</code>, <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
+            </div>
+            <div class="fact">
+              <strong>Policy &amp; SMS control (6)</strong>
+              <p><code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
+            </div>
+          </div>
+          <pre class="code-solo"><code>{
+  "mcpServers": {
+    "android-call-agent": {
+      "command": "uv",
+      "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"]
+    }
+  }
+}</code></pre>
+          <p class="detail">Add this block to <code>.mcp.json</code> or Claude Desktop to invoke all 11 tools implemented in <code>src/flip4_call_agent/mcp_server.py</code>.</p>
+        </div>
+      </div></section>
+
+      <section class="section" id="safety-en"><div class="shell split">
+        <div>
+          <p class="kicker">Safety &amp; Reliability</p>
+          <h2>Built-in guardrails for real carrier lines.</h2>
+          <p>Conservative defaults, Samsung-specific caller-ID preservation, local storage, and build-time DEX verification keep real SIM testing predictable.</p>
+        </div>
+        <div>
+          <div class="facts">
+            <div class="fact">
+              <strong>Safe <code>disabled</code> defaults</strong>
+              <p>Both <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> default to <code>disabled</code> in <code>config.example.yaml</code> and <code>deploy/config.lxc.example.yaml</code>. Test with <code>whitelist</code> first.</p>
+            </div>
+            <div class="fact">
+              <strong>Samsung <code>***********</code> preservation</strong>
+              <p>When One UI masks caller numbers right after <code>ACTIVE</code>, <code>TelecomController.java</code> and <code>CallGateway._handle_active</code> retain the real caller ID prewarmed during <code>RINGING</code>.</p>
+            </div>
+            <div class="fact">
+              <strong>Local SQLite ledger (<code>data/calls.db</code>)</strong>
+              <p>Stores call metadata, ordered transcripts, <code>webhook_status</code> (<code>pending</code>, <code>sent</code>, <code>failed</code>, <code>skipped</code>), and deduplicated <code>sms_messages</code> locally.</p>
+            </div>
+            <div class="fact">
+              <strong>Zero-anonymous-class <code>d8</code> guard</strong>
+              <p><code>build_and_deploy.sh</code> and <code>uv run pytest -v</code> verify zero <code>*$[0-9]*.class</code> files and run JVM self-tests (<code>BridgeAuthSelfTest</code> and bridge suites).</p>
+            </div>
+            <div class="fact">
+              <strong>Secret hygiene via <code>.gitignore</code></strong>
+              <p><code>.env</code>, <code>config.yaml</code>, <code>data/</code>, <code>*.db</code>, <code>*.log</code>, and <code>android-bridge/build/</code> stay untracked.</p>
+            </div>
+            <div class="fact">
+              <strong>AEC3 &amp; non-call audio probe</strong>
+              <p>10ms <code>16kHz</code> WebRTC AEC3 plus <code>verify_bridge.sh</code> (<code>/audio/probe</code>, WS <code>/events</code>, TCP <code>CTRL_PING</code>) validate audio paths before taking live calls.</p>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <section class="section"><div class="shell status">
+        <p class="kicker">Release Status</p>
+        <h2>v1.0 Starter · MIT License.</h2>
+        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Includes USB ADB and 24/7 wireless LAN bridge modes, Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), and 11 local <code>stdio</code> MCP tools; extended remote MCP hub integration is planned for a follow-up release.</p>
+      </div></section>
+    </div>
+  </main>
+
+  <footer class="shell footer">
+    <span>Android Call Agent · MIT License · <span id="footer-copy">루팅 삼성 Android 12~14 + LiveKit 한국어 AI 전화·문자 스타터</span></span>
+    <span class="footer-links">
+      <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub</a>
+      <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/LICENSE">MIT</a>
+      <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">MANUAL.md</a>
+      <a href="guide.html" id="guide-link">설치·운영 가이드</a>
+    </span>
+  </footer>
+
+  <script>
+    (() => {
+      const sections = document.querySelectorAll('[data-locale]');
+      const buttons = document.querySelectorAll('[data-switch]');
+      const nav = document.querySelectorAll('[data-ko][data-en]');
+      const names = {
+        ko: {
+          title: 'Android Call Agent — 루팅 삼성 Android + LiveKit 한국어 AI 전화·문자 브리지',
+          description: 'Android Call Agent는 별도 SIP 트렁크 없이 루팅된 삼성 Android 12~14 기기와 LiveKit Agents로 한국어 AI 전화·SMS/LMS/RCS 자동 응대를 구축하는 오픈소스 스타터입니다.',
+          footer: '루팅 삼성 Android 12~14 + LiveKit 한국어 AI 전화·문자 스타터',
+          guide: '설치·운영 가이드',
+          copied: '클립보드에 복사되었습니다.'
+        },
+        en: {
+          title: 'Android Call Agent — Rooted Samsung Android + LiveKit Korean AI Call & SMS Bridge',
+          description: 'Android Call Agent is an open-source starter bridging a rooted Samsung Android 12-14 handset to LiveKit Agents for Korean AI voice calls and SMS/LMS/RCS without a SIP trunk.',
+          footer: 'Rooted Samsung Android 12-14 + LiveKit Korean AI Call & SMS Starter',
+          guide: 'Setup & Ops Guide',
+          copied: 'Copied to clipboard.'
+        }
+      };
+      let currentLanguage = 'ko';
+
+      function setLanguage(language, updateUrl) {
+        if (!names[language]) return;
+        currentLanguage = language;
+        document.documentElement.lang = language;
+        document.title = names[language].title;
+        document.querySelector('meta[name="description"]').content = names[language].description;
+        sections.forEach(section => {
+          section.hidden = section.dataset.locale !== language;
+        });
+        buttons.forEach(button => {
+          button.setAttribute('aria-pressed', String(button.dataset.switch === language));
+        });
+        nav.forEach(link => {
+          link.textContent = link.dataset[language];
+          link.href = `#${link.getAttribute('href').slice(1).replace(/-en$/, '')}${language === 'en' ? '-en' : ''}`;
+        });
+        document.getElementById('footer-copy').textContent = names[language].footer;
+        const guideLink = document.getElementById('guide-link');
+        guideLink.textContent = names[language].guide;
+        guideLink.href = language === 'en' ? 'guide.en.html' : 'guide.html';
+        if (updateUrl && window.location.protocol !== 'file:') {
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set('lang', language);
+            window.history.replaceState(null, '', url.toString());
+          } catch (_) {
+            // Ignore URL history errors in restricted contexts.
+          }
+        }
+      }
+
+      buttons.forEach(button => {
+        button.addEventListener('click', () => setLanguage(button.dataset.switch, true));
+      });
+
+      document.querySelectorAll('[data-copy-target]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const targetId = btn.dataset.copyTarget;
+          const el = document.getElementById(targetId);
+          if (!el) return;
+          const statusEl = document.querySelector(`[data-copy-status="${targetId}"]`);
+          try {
+            await navigator.clipboard.writeText(el.innerText);
+            if (statusEl) statusEl.textContent = names[currentLanguage].copied;
+          } catch (_) {
+            if (statusEl) statusEl.textContent = '';
+          }
+        });
+      });
+
+      const queryLang = new URLSearchParams(window.location.search).get('lang');
+      const initialLang = queryLang === 'ko' || queryLang === 'en'
+        ? queryLang
+        : (navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en');
+      setLanguage(initialLang, false);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="루팅된 삼성 Android 12~14 단말과 LiveKit Agents를 연결해 한국어 AI 전화·SMS/LMS/RCS 자동 응대를 구축·운영하는 8장 단계별 한국어 가이드입니다.">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<title>Android Call Agent | 설치·운영 가이드 (한국어)</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f5f5f0;
+    --ink:#1a1a1a;
+    --ink-soft:#4a4a4a;
+    --ink-mute:#7a7a7a;
+    --line:#d8d8d0;
+    --card:#ffffff;
+    --accent:#e63946;
+    --accent-soft:#fce4e6;
+    --term-bg:#fffaf2;
+    --term-border:#e8d9b8;
+    --analogy-bg:#f0f4f8;
+    --analogy-border:#b8cad8;
+    --danger-bg:#fff0ee;
+    --danger-border:#e8b8b2;
+    --good-bg:#eef7f1;
+    --good-border:#b8d8c2;
+    --hl-yellow:#ffe9a3;
+    --serif:'Noto Serif KR',serif;
+    --sans:'Pretendard Variable',Pretendard,system-ui,sans-serif;
+    --mono:'SF Mono',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    font-family:var(--sans);
+    background:var(--bg);
+    color:var(--ink);
+    line-height:1.8;
+    -webkit-font-smoothing:antialiased;
+    word-break:keep-all;
+    overflow-wrap:anywhere;
+  }
+  a{color:var(--accent);text-underline-offset:3px}
+  :is(a,button,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+  .wrap{max-width:760px;margin:0 auto;padding:48px 28px 100px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:24px}
+  .home-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 12px 6px 8px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:var(--ink);text-decoration:none;font-size:13px;font-weight:600}
+  .home-link:hover{border-color:var(--ink-mute)}
+  .language-switch{display:flex;gap:8px;font-size:13px}
+  .language-switch a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;color:var(--ink-soft);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:22px;padding:4px 14px;font-weight:600}
+  .language-switch a[aria-current="page"]{color:#fff;background:var(--ink);border-color:var(--ink);font-weight:700}
+
+  .kicker{font-size:13px;letter-spacing:0.14em;color:var(--accent);font-weight:700;text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:var(--serif);font-size:35px;line-height:1.35;font-weight:700;margin-bottom:14px;letter-spacing:-0.01em}
+  .sub{font-size:16px;color:var(--ink-soft);margin-bottom:40px;padding-bottom:28px;border-bottom:1px solid var(--line)}
+
+  h2{font-family:var(--serif);font-size:24px;font-weight:700;margin:60px 0 8px;line-height:1.4;scroll-margin-top:24px}
+  h2 .num{display:inline-block;width:34px;height:34px;background:var(--accent);color:#fff;border-radius:50%;text-align:center;line-height:34px;font-size:15px;font-family:var(--sans);margin-right:12px;vertical-align:3px;font-weight:700}
+  .h2-sub{font-size:14px;color:var(--ink-mute);margin-bottom:22px;margin-left:46px}
+  h3{font-size:18px;font-weight:700;margin:28px 0 10px;color:var(--ink)}
+  p{margin-bottom:16px;color:var(--ink-soft);font-size:15.5px}
+  strong{color:var(--ink);font-weight:600}
+  ul,ol{margin:0 0 18px 22px;color:var(--ink-soft);font-size:15px}
+  li{margin-bottom:6px}
+  code{font-family:var(--mono);background:#ececea;padding:1px 6px;border-radius:3px;font-size:13px;color:#3a3a3a}
+  em.t{font-style:normal;background:var(--accent-soft);color:var(--accent);padding:1px 6px;border-radius:3px;font-weight:600;font-size:14px}
+  .hl{background:linear-gradient(transparent 72%,var(--hl-yellow) 72%);padding:1px 5px;border-radius:3px}
+
+  .toc{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 24px;margin:8px 0 40px}
+  .toc .toc-label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:12px}
+  .toc ul{list-style:none;padding:0;margin:0}
+  .toc li + li{margin-top:6px}
+  .toc a{display:flex;align-items:center;min-height:36px;color:var(--ink-soft);text-decoration:none;font-size:14.5px;padding-left:14px;border-left:2px solid var(--line)}
+  .toc a:hover{color:var(--ink);border-left-color:var(--accent)}
+
+  .hero-analogy{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:24px 26px;margin:20px 0}
+  .hero-analogy .tag{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:8px}
+  .hero-analogy h3{margin:0 0 10px;font-family:var(--serif);font-size:20px;line-height:1.5}
+  .hero-analogy p{margin:0;font-size:15px;color:var(--ink-soft)}
+  .hero-analogy p + p{margin-top:10px}
+
+  .term{background:var(--term-bg);border:1px solid var(--term-border);border-left:3px solid #d4a256;border-radius:5px;padding:14px 18px;margin:14px 0 18px;font-size:14px}
+  .term .label{font-size:11px;color:#a07020;font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .term .word{font-weight:700;color:var(--ink);font-size:15px}
+  .term .meaning{color:#5a4a30;margin-top:4px;line-height:1.65}
+
+  .analogy{background:var(--analogy-bg);border:1px solid var(--analogy-border);border-left:3px solid #5e8aa8;border-radius:5px;padding:16px 20px;margin:18px 0;font-size:14.5px}
+  .analogy .label{font-size:11px;color:#3a6280;font-weight:700;letter-spacing:0.12em;margin-bottom:6px}
+  .analogy p{color:#2a4a60;margin:0;line-height:1.7}
+
+  .danger{background:var(--danger-bg);border:1px solid var(--danger-border);border-left:3px solid var(--accent);border-radius:5px;padding:16px 20px;margin:16px 0}
+  .danger .label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .danger .name{font-weight:700;font-size:15px;color:var(--ink);margin-bottom:6px}
+  .danger p{color:#5a3a36;margin:0;line-height:1.7;font-size:14px}
+
+  .good{background:var(--good-bg);border:1px solid var(--good-border);border-left:3px solid #4a9d7a;border-radius:5px;padding:16px 20px;margin:16px 0}
+  .good .label{font-size:11px;color:#2a7d5a;font-weight:700;letter-spacing:0.12em;margin-bottom:4px}
+  .good .name{font-weight:700;font-size:15px;color:var(--ink);margin-bottom:6px}
+  .good p{color:#2a5a4a;margin:0;line-height:1.7;font-size:14px}
+
+  .card-block{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px 24px;margin:14px 0}
+  .card-block .case-label{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:0.14em;margin-bottom:6px}
+  .card-block h3{margin-top:0;font-size:17px}
+  .card-block p:last-child{margin-bottom:0}
+
+  .codeblock{margin:16px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#faf9f4}
+  .codeblock .cb-head{font-family:var(--mono);font-size:11.5px;color:#7a6f4c;background:#f1efe4;padding:8px 15px;border-bottom:1px solid var(--line)}
+  .codeblock pre{margin:0;padding:14px 16px;overflow-x:auto}
+  .codeblock code{font-family:var(--mono);font-size:12.5px;line-height:1.75;color:#2e2e34;background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .codeblock .cb-foot{font-size:12px;color:var(--ink-mute);padding:9px 15px 11px;border-top:1px dashed var(--line)}
+
+  .codecard{background:#faf9f4;border:1px solid var(--line);border-radius:8px;margin:18px 0;overflow:hidden}
+  .codecard .cc-head{font-size:12.5px;font-weight:700;color:var(--ink-soft);padding:11px 16px 9px;border-bottom:1px solid var(--line)}
+  .codecard .cc-line{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:9px 16px}
+  .codecard .cc-line + .cc-line{border-top:1px solid #efede2}
+  .codecard .cc-line code{font-family:var(--mono);font-size:12.5px;background:#eceadf;color:#3d3d35;padding:3px 8px;border-radius:4px;max-width:100%;justify-self:start;white-space:pre-wrap;overflow-wrap:anywhere}
+  .codecard .cc-note{font-size:13px;color:var(--ink-mute);line-height:1.55}
+  .codecard .cc-note::before{content:"└ ";color:var(--accent);font-weight:700}
+
+  figure.svg{margin:24px 0}
+  figure.svg img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:10px}
+  figure.svg figcaption{font-size:12.5px;color:var(--ink-mute);margin-top:8px;line-height:1.6}
+
+  .table-wrap{margin:18px 0;border:1px solid var(--line);border-radius:6px;overflow-x:auto;background:var(--card)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;text-align:left}
+  caption{padding:11px 15px;font-weight:700;font-size:12.5px;color:var(--ink-mute);text-align:left;border-bottom:1px solid var(--line)}
+  th,td{padding:11px 15px;border-top:1px solid var(--line);vertical-align:top}
+  thead th{border-top:0;background:#f7f7f2;font-size:12px;color:var(--ink-soft);font-weight:700}
+
+  .try{background:#1a1a1a;color:#f5f5f0;border-radius:6px;padding:30px 28px;margin-top:52px}
+  .try .label{font-size:12px;color:var(--accent);font-weight:700;letter-spacing:0.15em;margin-bottom:12px}
+  .try h3{font-family:var(--serif);font-size:21px;color:#fff;margin:0 0 16px;line-height:1.5}
+  .try ol{padding-left:20px;margin:0;color:#d0d0c8}
+  .try li{margin-bottom:10px;font-size:14.5px;line-height:1.7}
+  .try li strong{color:#fff}
+
+  .meta{margin-top:56px;padding-top:24px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-mute);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px}
+  @media (max-width:640px){
+    .wrap{padding:36px 18px 64px}
+    h1{font-size:27px}
+    h2{font-size:21px}
+    .h2-sub{margin-left:0}
+  }
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="home-link" href="index.html">
+      <img src="assets/logo.svg" width="24" height="24" alt="" aria-hidden="true">
+      <span>Android Call Agent 홈</span>
+    </a>
+    <nav class="language-switch" aria-label="언어 선택">
+      <a href="guide.html" lang="ko" aria-current="page">한국어</a>
+      <a href="guide.en.html" lang="en">English</a>
+    </nav>
+  </div>
+
+  <div class="kicker">Android Call Agent · v1.0 Starter · 설치·운영 가이드</div>
+  <h1>루팅된 삼성 폰과 LiveKit으로<br>한국어 AI 전화·문자 시스템 구축하기</h1>
+  <p class="sub">별도 VoIP SIP 트렁크 없이 실제 유심이 꽂힌 삼성 Android(12~14, Magisk) 기기를 오디오·통신 브리지로 쓰고, 5분 USB 테스트부터 24시간 무선 운영·업종별 <code>persona</code>·외부 예약 API·FAQ까지 순서대로 안내합니다.</p>
+
+  <nav class="toc" aria-label="목차">
+    <div class="toc-label">목차 (8개 장)</div>
+    <ul>
+      <li><a href="#c1">1. 쉬운 아키텍처 이해</a></li>
+      <li><a href="#c2">2. 기기·SDK 사전 준비</a></li>
+      <li><a href="#c3">3. 5분 USB 빠른 시작</a></li>
+      <li><a href="#c4">4. 업종별 persona 설정</a></li>
+      <li><a href="#c5">5. 한국 통신사 SMS/LMS/RCS 내부 구조</a></li>
+      <li><a href="#c6">6. 24시간 무선 LXC + Magisk 운영</a></li>
+      <li><a href="#c7">7. 선택형 booking_api 및 admin_webhook v1.0 계약</a></li>
+      <li><a href="#c8">8. 트러블슈팅 FAQ (Q1~Q6)</a></li>
+    </ul>
+  </nav>
+
+  <h2 id="c1"><span class="num">1</span>쉬운 아키텍처 이해</h2>
+  <p class="h2-sub">전용 전화선을 따로 개통하지 않고, 내 삼성 스마트폰을 통화·문자 어댑터로 씁니다.</p>
+  <div class="hero-analogy">
+    <div class="tag">핵심 구조</div>
+    <h3>스마트폰은 통신사 연결만 맡고,<br>판단·대화·기록은 서버(PC/LXC)가 맡습니다.</h3>
+    <p>일반적인 AI 콜봇은 통신사 SIP 트렁크와 별도 번호 계약이 필요합니다. 반대로 Android Call Agent는 <span class="hl">실제 유심이 들어 있는 루팅된 삼성 기기</span>에 가벼운 루트 데몬(<code>flip4-bridge.dex</code>)을 띄워, VoLTE 음성과 문자를 PC/Linux의 Python 게이트웨이로 그대로 전달합니다.</p>
+    <p>게이트웨이(<code>CallGateway</code>)는 수신 허용 여부를 검사하고 WebRTC AEC3로 에코를 제거한 뒤 LiveKit 방으로 오디오를 보냅니다. 그러면 <code>AgentWorker</code>가 한국어로 대화를 진행하고, 통화가 끝나면 로컬 SQLite(<code>data/calls.db</code>)에 전문과 요약을 저장합니다.</p>
+  </div>
+  <figure class="svg">
+    <img src="assets/architecture.svg" width="1120" height="264" alt="발신자, 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server 4단계 흐름도">
+    <figcaption>발신자(VoLTE · SMS/LMS/RCS) ↔ 삼성 Android 브리지(:18765/:18766) ↔ Python CallGateway(127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio MCP 서버.</figcaption>
+  </figure>
+  <div class="table-wrap">
+    <table>
+      <caption>시스템 주요 통신 포트</caption>
+      <thead>
+        <tr>
+          <th scope="col">포트</th>
+          <th scope="col">프로토콜</th>
+          <th scope="col">방향</th>
+          <th scope="col">용도</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>18765</code></td>
+          <td>HTTP / WebSocket (<code>/events</code>)</td>
+          <td>Gateway → Phone</td>
+          <td><code>/health</code>, <code>/call/*</code>, <code>/sms/*</code>, <code>/audio/*</code>, 상태 이벤트 구독</td>
+        </tr>
+        <tr>
+          <td><code>18766</code></td>
+          <td>Framed TCP (<code>!BI</code> 헤더 + payload)</td>
+          <td>양방향</td>
+          <td><code>16kHz 16-bit mono PCM</code> (<code>20ms = 640B</code>) 실시간 통화 오디오</td>
+        </tr>
+        <tr>
+          <td><code>18780</code></td>
+          <td>HTTP (기본 <code>127.0.0.1</code>)</td>
+          <td>CLI / MCP → Gateway</td>
+          <td>로컬 제어 API (<code>/health</code>, <code>/calls/*</code>, <code>/sms/*</code>, <code>/policy/*</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="c2"><span class="num">2</span>기기·SDK 사전 준비</h2>
+  <p class="h2-sub">호스트와 단말 조건이 맞아야 <code>d8</code> 빌드와 통화 오디오 후킹이 정상 동작합니다.</p>
+  <h3>2.1 단말 요구사항</h3>
+  <ul>
+    <li><strong>루팅된 삼성 Android 12~14 기기:</strong> One UI 환경 권장, Magisk 루트 권한 필수 (Galaxy Z Flip 4 실기기 검증 완료).</li>
+    <li><strong>개발자 옵션 &amp; ADB:</strong> USB 디버깅 ON, Magisk 앱에서 <code>shell</code>(ADB) 또는 <code>root</code> 요청 허용.</li>
+    <li><strong>개통 유심:</strong> 음성 통화·문자 발수신이 가능한 유심 (VoLTE 활성화 권장).</li>
+  </ul>
+  <h3>2.2 호스트(PC / Mac / Linux) 요구사항</h3>
+  <ul>
+    <li><strong>JDK 11 이상:</strong> <code>javac -source 11 -target 11</code> 지원.</li>
+    <li><strong>Android SDK:</strong> <code>$HOME/Library/Android/sdk</code>(Mac) 또는 <code>$HOME/Android/Sdk</code>(Linux) 아래 <code>platforms/android-34/android.jar</code>, <code>build-tools/34.0.0/d8</code>, <code>platform-tools/adb</code>.</li>
+    <li><strong>Python 3.12 (<code>&gt;=3.11,&lt;3.14</code>) &amp; uv:</strong> <a href="https://docs.astral.sh/uv/">uv</a> 패키지 매니저.</li>
+    <li><strong>LiveKit Cloud 프로젝트:</strong> <code>LIVEKIT_URL</code>, <code>LIVEKIT_API_KEY</code>, <code>LIVEKIT_API_SECRET</code> (기본 Realtime <code>openai/gpt-realtime-2.1</code> 및 SMS 응답 <code>google/gemma-4-31b-it</code>는 LiveKit Inference 통해 동작).</li>
+    <li><strong>(선택) Cartesia 계정:</strong> <code>voice_pipeline.mode: pipeline</code>에서 직접 <code>cartesia</code> STT/TTS를 쓸 때만 <code>CARTESIA_API_KEY</code>, <code>CARTESIA_VOICE_ID</code> 필요.</li>
+  </ul>
+
+  <h2 id="c3"><span class="num">3</span>5분 USB 빠른 시작</h2>
+  <p class="h2-sub"><code>.env</code>와 <code>config.yaml</code>을 만든 뒤 브리지 빌드·검증·워커 실행 순으로 진행합니다.</p>
+  <div class="codeblock">
+    <div class="cb-head">.env 필수 항목 예시</div>
+    <pre><code>LIVEKIT_URL=wss://&lt;YOUR_PROJECT&gt;.livekit.cloud
+LIVEKIT_API_KEY=&lt;YOUR_LIVEKIT_API_KEY&gt;
+LIVEKIT_API_SECRET=&lt;YOUR_LIVEKIT_API_SECRET&gt;
+FLIP4_ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code></pre>
+    <div class="cb-foot">환경변수 우선순위: 프로세스 환경변수 &gt; 프로젝트 루트 .env &gt; LIVEKIT_ENV_FILE (~/.config/android-call-agent/livekit.env)</div>
+  </div>
+  <div class="danger">
+    <div class="label">첫 테스트 필수 규칙</div>
+    <div class="name">처음부터 <code>mode: all</code>을 켜지 마세요</div>
+    <p><code>config.example.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 첫 실기기 테스트 때는 <code>whitelist</code>로 바꾸고 <code>allowlist</code>에 본인 테스트 번호 1개만 넣어 검증한 뒤 운영 모드로 전환하세요.</p>
+  </div>
+  <div class="codecard">
+    <div class="cc-head">빌드 · 배포 · 실행 명령어</div>
+    <div class="cc-line"><code>cp .env.example .env &amp;&amp; cp config.example.yaml config.yaml</code><span class="cc-note">환경변수·설정 템플릿 복사 (.gitignore에 포함되어 커밋되지 않음)</span></div>
+    <div class="cc-line"><code>uv sync</code><span class="cc-note">Python 가상환경(.venv)과 의존성 설치</span></div>
+    <div class="cc-line"><code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code><span class="cc-note">adb devices로 확인한 대상 기기 시리얼 지정 (Linux는 ANDROID_JAR, D8_BIN 함께 지정 가능)</span></div>
+    <div class="cc-line"><code>bash android-bridge/scripts/build_and_deploy.sh</code><span class="cc-note">Java 컴파일(javac 11) → d8 변환 → /data/local/tmp/flip4-bridge.dex 푸시 → root 데몬 기동 → adb forward</span></div>
+    <div class="cc-line"><code>bash android-bridge/scripts/verify_bridge.sh</code><span class="cc-note">비통화 상태에서 /health, Telephony 장치, /audio/probe, WS /events, TCP CTRL_PING 일괄 검증</span></div>
+    <div class="cc-line"><code>uv run flip4-call-agent agent --mode start</code><span class="cc-note">터미널 1에서 LiveKit Voice Agent Worker 실행</span></div>
+    <div class="cc-line"><code>uv run flip4-call-agent gateway</code><span class="cc-note">터미널 2에서 CallGateway + HTTP 제어 API(:18780) 실행</span></div>
+  </div>
+  <div class="good">
+    <div class="label">기동 후 확인</div>
+    <div class="name"><code>/health</code>, <code>/sms/status</code>, <code>calls</code> 3종 점검</div>
+    <p><code>curl -s http://127.0.0.1:18765/sms/status</code> 응답에서 <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, <code>"lms_ready": true</code>를 확인하세요. 테스트 통화 후 <code>uv run flip4-call-agent calls --limit 10</code>과 <code>--detail &lt;call_id&gt;</code>로 요약을 확인할 수 있습니다.</p>
+  </div>
+
+  <h2 id="c4"><span class="num">4</span>업종별 <code>persona</code> 설정</h2>
+  <p class="h2-sub">코드 수정 없이 <code>config.yaml</code>만으로 병원·법률사무소·고객센터·매장 페르소나를 바꿉니다.</p>
+  <p><code>config.yaml</code>의 <code>persona:</code> 섹션은 음성 에이전트(<code>agent_worker.py</code>)와 문자 자동응대(<code>sms_responder.py</code>) 프롬프트에 동시에 반영됩니다.</p>
+  <div class="card-block">
+    <div class="case-label">주요 설정 키</div>
+    <h3>상호 · 안내문 · 안전 가드레일</h3>
+    <ul>
+      <li><strong>기본 정보:</strong> <code>business_name</code>, <code>office_address</code>, <code>secondary_address</code>, <code>representative_name</code>, <code>office_phone</code>, <code>sms_contact_phone</code>, <code>booking_url</code>, <code>info_url</code></li>
+      <li><strong>상담·업무 안내:</strong> <code>phone_consultation_info</code>, <code>visit_consultation_info</code>, <code>reservation_guidance</code>, <code>business_summary</code>, <code>service_categories</code>, <code>faq_guidance</code>, <code>intake_fields_required</code></li>
+      <li><strong>음성 스크립트·규칙:</strong> <code>assistant_intro</code>, <code>outbound_intro</code>, <code>out_of_scope_script</code>, <code>style</code>, <code>safety_guardrails</code>, <code>allowed_disclosure</code>, <code>forbidden_topics</code></li>
+    </ul>
+  </div>
+  <div class="term">
+    <div class="label">음성 파이프라인 선택</div>
+    <span class="word"><code>voice_pipeline.mode</code>: <code>realtime</code> vs <code>pipeline</code></span>
+    <div class="meaning"><strong>realtime (기본값):</strong> <code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> (<code>ko</code>) 단일 모델로 저지연 처리.<br><strong>pipeline:</strong> <code>deepgram/nova-3</code> 또는 <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD 조합.</div>
+  </div>
+
+  <h2 id="c5"><span class="num">5</span>한국 통신사 SMS/LMS/RCS 내부 구조</h2>
+  <p class="h2-sub">한국 이동통신망 특유의 장문 누락 문제와 삼성 채팅+ 구조를 직접 처리합니다.</p>
+  <p><code>SmsController.java</code>는 텍스트를 <code>text.getBytes("EUC-KR")</code> 기준으로 검사합니다. <strong>80바이트 이하 · 68자 이하</strong>이면서 <code>SmsManager.divideMessage()</code>가 1파트일 때는 일반 SMS(<code>SmsManager.sendTextMessage()</code> → 실패 시 <code>ISms</code> Binder 리플렉션)로 발송합니다. 그보다 길면(최대 <code>2000B</code>) 분할 SMS(UDH) 대신 <strong>순수 Java <code>MmsPduBuilder.java</code>로 OMA-TS-MMS-ENC v1.2 <code>M-Send.req</code> 바이너리 PDU(UTF-8 <code>text/plain</code> 단일 파트)</strong>를 만들어 <code>content://mms/drm</code> 스테이징을 거쳐 <strong>LMS 1건</strong>으로 전송합니다.</p>
+  <div class="table-wrap">
+    <table>
+      <caption>수신 3채널 폴링 (3초 주기, 기동 시 <code>seedAllProviders</code>로 기존 문자 무시)</caption>
+      <thead>
+        <tr>
+          <th scope="col">채널</th>
+          <th scope="col">Content URI</th>
+          <th scope="col"><code>bridge_sms_id</code> 오프셋</th>
+          <th scope="col">비고</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>일반 단문 (<code>sms</code>)</td>
+          <td><code>content://sms/inbox</code> (<code>type=1</code>)</td>
+          <td><code>0 + _id</code></td>
+          <td>표준 SMS 수신함</td>
+        </tr>
+        <tr>
+          <td>삼성 채팅+ (<code>rcs</code>)</td>
+          <td><code>content://im/chat</code> (<code>type=1</code>)</td>
+          <td><code>1,000,000,000 + _id</code></td>
+          <td>삼성 메시지 앱 RCS 텍스트 (<code>text/plain</code> 등)</td>
+        </tr>
+        <tr>
+          <td>장문·멀티 (<code>mms</code>)</td>
+          <td><code>content://mms/inbox</code> (<code>msg_box=1</code>)</td>
+          <td><code>2,000,000,000 + _id</code></td>
+          <td><code>content://mms/part</code> 본문 추출, 빈 본문 지연 재시도 최대 2회</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Gateway 측은 <code>calls.db</code>의 <code>sms_messages.bridge_sms_id</code> <code>UNIQUE</code> 인덱스로 중복을 차단하고, <code>ignore_shortcodes: true</code>일 때 <code>010</code>으로 시작하는 10자리 이상 번호 외 단축번호·<code>[Web발신]</code>·<code>인증번호</code>·<code>OTP</code>·<code>보안코드</code>·<code>본인확인</code> 문자를 무시하며, <code>max_outbound_per_hour</code>(20)·<code>max_replies_per_sender_per_hour</code>(5)·<code>max_agent_sms_per_call</code>(2)을 강제합니다.</p>
+
+  <h2 id="c6"><span class="num">6</span>24시간 무선 LXC + Magisk 운영</h2>
+  <p class="h2-sub">공유기 고정 IP, 64자 토큰 인증, Magisk 부팅 스크립트, <code>systemd</code>로 무인 운영합니다.</p>
+  <ol>
+    <li><strong>공유기 DHCP 고정 IP:</strong> 스마트폰 Wi-Fi MAC에 고정 사설 IP(예: <code>192.168.0.100</code>)를 할당합니다.</li>
+    <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)과 서버 <code>/etc/flip4-call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
+    <li><strong>Magisk 부팅 자동 기동:</strong> <code>magisk_service_flip4_bridge.sh</code>를 <code>/data/adb/service.d/99-flip4-bridge.sh</code>(<code>chmod 755</code>)로 설치합니다. 재부팅 시 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4를 기다려 <code>com.flip4.bridge.Main</code>을 기동합니다.</li>
+    <li><strong>배터리 80% 보호:</strong> 상시 전원 연결 시 <code>bash android-bridge/scripts/enable_battery_protect.sh</code>로 충전 상한을 <code>80%</code>로 고정합니다.</li>
+  </ol>
+  <div class="codeblock">
+    <div class="cb-head">Linux / Proxmox LXC systemd 배포 요약</div>
+    <pre><code>sudo useradd -r -s /usr/sbin/nologin flip4 || true
+sudo mkdir -p /opt/flip4-call-agent /etc/flip4-call-agent /var/lib/flip4-call-agent
+sudo chown -R flip4:flip4 /opt/flip4-call-agent /var/lib/flip4-call-agent
+sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/flip4-call-agent/
+cd /opt/flip4-call-agent &amp;&amp; sudo -u flip4 uv sync --no-dev
+sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
+# /etc/flip4-call-agent/config.yaml 에서 bridge.host="192.168.0.100", auto_adb_forward: false 유지
+# /etc/flip4-call-agent/livekit.env (LIVEKIT_*) 및 /etc/flip4-call-agent/env (BRIDGE_AUTH_TOKEN) 작성 (chmod 600)
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+    <div class="cb-foot">HTTP/WS는 <code>Authorization: Bearer &lt;token&gt;</code>, TCP 오디오 소켓은 첫 프레임 <code>CTRL_AUTH (0x08)</code>로 인증합니다.</div>
+  </div>
+
+  <h2 id="c7"><span class="num">7</span>선택형 <code>booking_api</code> 및 <code>admin_webhook</code> v1.0 계약</h2>
+  <p class="h2-sub">외부 예약 시스템 조회와 통화 종료 후 JSON 웹훅 연동 스키마입니다.</p>
+  <h3>7.1 <code>booking_api</code> 실시간 예약 가능 시간 조회</h3>
+  <p><code>booking_api.enabled: true</code>(및 <code>base_url</code> 또는 <code>BOOKING_API_BASE_URL</code>)를 켜면 통화 중 <code>check_consultation_availability(mode="phone"|"visit", date_hint)</code>와 문자 일정 질의 시 <code>GET &lt;base_url&gt;/api/consultation/availability?mode=phone</code>(또는 <code>visit</code>)을 호출합니다. 결과는 <code>cache_ttl_sec</code>(기본 60초) 동안 캐싱되며 발신자 PII는 전송하지 않고, 장애 시 <code>persona.booking_url</code> 안내로 폴백합니다.</p>
+  <div class="codeblock">
+    <div class="cb-head">booking_api 기대 응답 JSON (200 OK)</div>
+    <pre><code>{
+  "mode": "phone",
+  "timeZone": "Asia/Seoul",
+  "from": "2026-12-07",
+  "to": "2027-01-03",
+  "days": {
+    "2026-12-07": ["10:00", "10:30", "14:00"],
+    "2026-12-08": [],
+    "2026-12-09": ["11:00", "11:30", "15:00", "15:30"]
+  }
+}</code></pre>
+  </div>
+  <h3>7.2 <code>admin_webhook</code> (<code>schema_version: "1.0"</code>)</h3>
+  <p><code>.env</code>에 <code>ADMIN_WEBHOOK_URL</code>과 <code>ADMIN_WEBHOOK_TOKEN</code>을 지정하면 통화 종료 시 JSON 요약을 <code>POST</code>합니다. 미설정·전송 실패 시에도 <code>data/calls.db</code>에 <code>webhook_status</code>(<code>pending</code> | <code>sent</code> | <code>failed</code> | <code>skipped</code>)와 전문이 보존됩니다.</p>
+  <div class="codeblock">
+    <div class="cb-head">admin_webhook POST JSON 페이로드 (schema_version "1.0")</div>
+    <pre><code>{
+  "schema_version": "1.0",
+  "call_id": "in-abc123",
+  "direction": "inbound",
+  "caller_number": "01012345678",
+  "contact_name": null,
+  "started_at": "2026-12-04T13:00:00+00:00",
+  "ended_at": "2026-12-04T13:01:12+00:00",
+  "duration_sec": 72.0,
+  "status": "completed",
+  "summary_ko": "통화유형: 수신 (72.0초) | 상대방: 01012345678 | 핵심내용: ...",
+  "intake_fields": {
+    "caller_name": "홍길동",
+    "callback_number": "01012345678",
+    "consultation_type": "phone",
+    "preferred_time": "오후 2시",
+    "inquiry_category": "상담·예약 문의"
+  },
+  "follow_up_needed": true,
+  "transcript": [
+    {
+      "speaker": "agent",
+      "text": "안녕하세요, 샘플 상담센터 AI 상담 도우미입니다...",
+      "created_at": "2026-12-04T13:00:02+00:00"
+    }
+  ]
+}</code></pre>
+  </div>
+
+  <h2 id="c8"><span class="num">8</span>트러블슈팅 FAQ (Q1~Q6)</h2>
+  <p class="h2-sub">실기기 연결과 빌드 과정에서 자주 만나는 6가지 문제와 해결법입니다.</p>
+  <div class="card-block">
+    <div class="case-label">Q1</div>
+    <h3>삼성 폰에서 통화가 <code>ACTIVE</code>가 되면 발신자 번호가 <code>***********</code>로 마스킹됩니다.</h3>
+    <p>삼성 One UI <code>dumpsys</code> 특성상 <code>RINGING</code>에는 실제 번호가 보이지만 수락(<code>ACTIVE</code>) 직후 마스킹될 수 있습니다. <code>TelecomController.java</code>와 <code>CallGateway._handle_active</code>가 <code>RINGING</code> 단계에서 prewarm된 실제 번호를 보존하므로 <code>whitelist</code> 검사, SQLite 저장, 통화 중 <code>send_sms_to_caller</code>가 정상 동작합니다. 단, 미예열 상태에서 마스킹된 <code>ACTIVE</code> 통화는 보안상 종료합니다.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q2</div>
+    <h3>긴 한국어 문자가 쪼개지거나 도착하지 않습니다 (장문 UDH 문제).</h3>
+    <p>한국 통신사는 다중 파트 UDH 분할 SMS 수신이 불안정합니다. 본 브리지는 <code>EUC-KR 80B</code> 또는 <code>68자</code> 초과 시 자동으로 <strong>LMS 1건(<code>M-Send.req</code>)</strong>으로 전환합니다. 문제가 지속되면 <code>curl -s http://127.0.0.1:18765/sms/status</code>에서 <code>lms_ready: true</code>, <code>imms_binder_ready: true</code>, <code>default_sms_sub_id &gt;= 0</code>을 확인하세요.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q3</div>
+    <h3><code>build_and_deploy.sh</code> 실행 시 <code>d8</code>이 실패하거나 익명 클래스 오류가 납니다.</h3>
+    <p>최신 <code>javac</code>와 <code>build-tools 34.0.0 d8</code> 조합에서 익명 내부 클래스(<code>ClassName$1.class</code>)가 <code>d8</code> NPE를 유발할 수 있습니다. <code>android-bridge/src/</code>와 <code>test/</code>에서는 익명 클래스와 람다 대신 <code>private static final class</code>를 사용하며, <code>build_and_deploy.sh</code>와 <code>pytest</code>가 <code>*$[0-9]*.class</code> 0건을 자동 검사합니다.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q4</div>
+    <h3>PC에 Android 기기가 여러 대 연결되어 ADB 명령이 실패합니다.</h3>
+    <p><code>adb devices</code>로 시리얼을 확인한 뒤 <code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code> 또는 <code>.env</code>(<code>FLIP4_ADB_SERIAL</code>) · <code>config.yaml</code>(<code>bridge.adb_serial</code>)에 지정하세요. 무선 모드(<code>auto_adb_forward: false</code>)에서는 <code>bridge.host</code> IP로 직접 붙습니다.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q5</div>
+    <h3>무선(LAN) 모드에서 게이트웨이가 붙지 못하거나 <code>401 Unauthorized</code>가 발생합니다.</h3>
+    <p>단말 <code>/data/local/tmp/flip4-bridge.token</code>과 서버 <code>BRIDGE_AUTH_TOKEN</code>의 앞뒤 공백·개행을 확인하고, <code>/data/local/tmp/flip4-bridge.log</code>에서 <code>auth=enabled</code> 및 <code>wlan0</code> IP를 확인하세요. Wi-Fi AP Isolation(클라이언트 격리)이 꺼져 있어야 TCP <code>18765</code>, <code>18766</code>에 접속됩니다.</p>
+  </div>
+  <div class="card-block">
+    <div class="case-label">Q6</div>
+    <h3>통화 중 내 목소리가 울리거나(에코) 상대방에게 AI 목소리가 들리지 않습니다.</h3>
+    <p><code>config.yaml</code>에서 <code>bridge.samsung_uplink_mode: "translation_tx_mute"</code>, 필요 시 <code>bridge.mute_mic_during_call: true</code>, <code>gateway.aec_enabled: true</code> 및 <code>aec_stream_delay_ms</code>(<code>80</code>~<code>140</code>)를 점검하세요. 비통화 점검에는 <code>POST http://127.0.0.1:18780/calls/test-tone</code>(<code>{"allow_probe_mode": true}</code>) 또는 <code>bash android-bridge/scripts/verify_bridge.sh</code>를 실행합니다.</p>
+  </div>
+
+  <div class="try">
+    <div class="label">마지막 체크리스트</div>
+    <h3>테스트 통화까지 한 번에 확인하기</h3>
+    <ol>
+      <li><strong><code>uv run pytest -v</code> 통과 확인:</strong> Python 전체 테스트와 Java <code>d8</code>·JVM 셀프 테스트 통과를 확인합니다.</li>
+      <li><strong><code>whitelist</code>로 본인 번호 테스트:</strong> AI 첫인사 → 바지인(말 끊기) → <code>end_call</code> → <code>uv run flip4-call-agent calls --detail &lt;call_id&gt;</code> 저장까지 확인합니다.</li>
+      <li><strong>운영 전환:</strong> 필요에 따라 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code>를 <code>all</code> 또는 <code>non_contacts</code>로 전환합니다.</li>
+    </ol>
+  </div>
+
+  <div class="meta">
+    <span>Android Call Agent v1.0 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub 저장소</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">원본 MANUAL.md</a></span>
+    <span><a href="index.html">랜딩 페이지로 돌아가기</a></span>
+  </div>
+</div>
+</body>
+</html>
