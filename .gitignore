@@ -1,0 +1,39 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+config.yaml
+*.pem
+*.key
+
+# Data & Recordings
+*.db
+*.sqlite
+*.sqlite3
+*.log
+data/
+recordings/
+*.wav
+*.pcm
+
+# Android build artifacts
+android-bridge/build/
+*.dex
+*.apk
+*.class
+*.jar
+
+# OS & Editor
+.DS_Store

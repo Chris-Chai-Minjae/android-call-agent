@@ -1,0 +1,22 @@
+[Unit]
+Description=Android Call Agent - LiveKit Voice Agent Worker
+After=network-online.target flip4-gateway.service
+Wants=network-online.target flip4-gateway.service
+
+[Service]
+Type=simple
+User=flip4
+Group=flip4
+WorkingDirectory=/opt/flip4-call-agent
+Environment=PYTHONUNBUFFERED=1
+Environment=FLIP4_CONFIG_PATH=/etc/flip4-call-agent/config.yaml
+Environment=LIVEKIT_ENV_FILE=/etc/flip4-call-agent/livekit.env
+EnvironmentFile=-/etc/flip4-call-agent/env
+ExecStart=/opt/flip4-call-agent/.venv/bin/flip4-call-agent --config /etc/flip4-call-agent/config.yaml agent --mode start
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,159 @@
+# Linux / Proxmox LXC 24/7 Wireless Deployment Configuration Example
+# Copy to /etc/flip4-call-agent/config.yaml on the LXC host and supply secrets
+# (BRIDGE_AUTH_TOKEN or FLIP4_BRIDGE_TOKEN, LIVEKIT_*, etc.) via /etc/flip4-call-agent/env or livekit.env.
+
+inbound:
+  # Safe default until pre-launch verification is complete (disabled | whitelist | non_contacts | all)
+  mode: disabled
+  allowlist: []
+  blocklist: []
+  ring_delay_sec: 3
+  max_call_duration_sec: 300
+
+sms:
+  enabled: true
+  # Safe default until pre-launch verification is complete (disabled | whitelist | non_contacts | all)
+  inbound_reply_mode: disabled
+  allowlist: []
+  blocklist: []
+  ignore_shortcodes: true
+  max_outbound_per_hour: 20
+  max_replies_per_sender_per_hour: 5
+  allow_agent_tool_send: true
+  max_agent_sms_per_call: 2
+  reply_llm_model: "google/gemma-4-31b-it"
+
+persona:
+  business_name: "샘플 상담센터"
+  office_address: "서울특별시 중구 세종대로 100, 3층 (예시 주소)"
+  secondary_address: ""
+  representative_name: "담당자"
+  office_phone: "02-0000-0000"
+  sms_contact_phone: "010-0000-0000"
+  booking_url: "https://example.com/booking"
+  info_url: "https://example.com/info"
+  phone_consultation_info: "전화 상담: 평일 09:00–18:00 (예약제)"
+  visit_consultation_info: "방문 상담: 평일 10:00–17:00 (사전 예약제)"
+  reservation_guidance: "온라인 예약 페이지에서 희망 일정을 선택해 신청하실 수 있으며, 변경·취소 문의는 문자로 남겨 주시면 담당자가 확인 후 안내해 드립니다."
+  business_summary: "예약 안내, 기본 문의 응대 및 담당자 회신 접수를 지원하는 상담센터입니다."
+  service_categories:
+    - "신규 상담 예약"
+    - "예약 변경·취소"
+    - "이용 시간·위치 안내"
+    - "담당자 회신 요청"
+    - "기타 일반 문의"
+  assistant_intro: "안녕하세요, 샘플 상담센터 AI 상담 도우미입니다. 문의 사항이나 예약 안내가 필요하시면 편하게 말씀해 주세요."
+  outbound_intro: "안녕하세요, 샘플 상담센터에서 예약 및 일정 안내 차 연락드린 AI 비서입니다."
+  out_of_scope_script: "죄송하지만 해당 내용은 저희 센터에서 지원하지 않는 업무입니다. 담당자 확인이 필요한 사항이 있으시면 연락처를 남겨 주세요."
+  style: "차분하고 친절하며 신뢰감 있는 한국어 존댓말을 사용합니다. 전화 통화 호흡에 맞게 한 번에 1~2문장으로 짧고 명확하게 말합니다."
+  faq_guidance:
+    - "상담 및 접수 내용은 담당자 확인·회신 목적으로만 안전하게 관리됩니다."
+    - "온라인 예약 페이지(https://example.com/booking)에서 24시간 희망 일정을 신청할 수 있습니다."
+    - "예약 변경·취소 및 문자 문의는 010-0000-0000 또는 대표 전화(02-0000-0000)로 안내합니다."
+    - "운영시간 외 접수된 문의는 다음 영업일 기준 순차적으로 담당자가 연락드립니다."
+  intake_fields_required:
+    - "성함(또는 원하시는 호칭)"
+    - "회신 연락처"
+    - "희망 상담 방식(전화/방문) 및 선호 시간대"
+    - "간단한 문의 내용"
+  safety_guardrails:
+    - "AI 상담 도우미/AI 비서 신분을 명확히 고지하고 실제 직원이나 자격을 갖춘 대리인을 사칭하지 않습니다."
+    - "이 채널은 기본 안내·상담 접수·예약 확인 전용이며, 확정 약속이나 의학적·법률적 판단 등 전문적 결론을 단정하지 않습니다."
+    - "민감한 금융·인증 정보를 절대 요구하거나 생성하지 않으며, 확인이 필요한 사항은 담당자 회신으로 연결합니다."
+  allowed_disclosure:
+    - "센터명, 위치(서울특별시 중구 세종대로 100, 3층), 대표 전화(02-0000-0000), 문자 안내 번호(010-0000-0000), 온라인 예약(https://example.com/booking), 안내 페이지(https://example.com/info)"
+    - "전화 상담 및 방문 상담 운영시간, 예약 변경·취소 절차, 담당자 회신 접수 안내"
+  forbidden_topics:
+    - "주민등록번호"
+    - "계좌번호 및 비밀번호"
+    - "신용카드 번호 및 CVC"
+    - "인증번호(OTP) 및 보안카드"
+    - "상세 집 주소 및 실시간 위치"
+    - "금전 송금·결제·계약 승인"
+    - "불필요한 민감 개인정보 요구"
+
+booking_api:
+  enabled: false
+  # Optional internal booking service endpoint
+  base_url: "http://127.0.0.1:8080"
+  timeout_sec: 3.0
+  cache_ttl_sec: 60.0
+
+voice_pipeline:
+  mode: realtime
+  realtime:
+    provider: livekit_inference
+    model: "openai/gpt-realtime-2.1"
+    voice: "marin"
+    speed: 1.08
+    vad_threshold: 0.55
+    silence_duration_ms: 260
+    prefix_padding_ms: 250
+    noise_reduction: "near_field"
+    reasoning_effort: "minimal"
+    transcription_model: "gpt-4o-mini-transcribe"
+    transcription_language: "ko"
+  tts:
+    provider: cartesia
+    model: sonic-3
+    language: ko
+    voice_id: "15628352-2ede-4f1b-89e6-ceda0c983fbc"
+    speed: 1.0
+  stt:
+    provider: livekit_inference
+    model: deepgram/nova-3
+    language: ko
+  llm:
+    provider: livekit_inference
+    model: google/gemma-4-31b-it
+    temperature: 0.3
+  vad:
+    provider: silero
+    activation_threshold: 0.65
+    min_speech_duration: 0.15
+    min_silence_duration: 0.35
+  turn_detection:
+    enabled: true
+    min_endpointing_delay: 0.15
+    max_endpointing_delay: 1.5
+    preemptive_generation: true
+    preemptive_tts: false
+    allow_interruptions: true
+    min_interruption_duration: 0.6
+    min_interruption_words: 2
+    false_interruption_timeout: 1.5
+    resume_false_interruption: true
+
+bridge:
+  adb_serial: "<YOUR_ADB_SERIAL>"
+  # Static LAN IP assigned to your rooted Samsung Android device via router DHCP reservation
+  host: "192.168.0.100"
+  control_port: 18765
+  audio_port: 18766
+  # Provide shared secret via BRIDGE_AUTH_TOKEN (or FLIP4_BRIDGE_TOKEN) env var
+  auth_token: ""
+  auto_adb_forward: false
+  poll_reconnect_sec: 2.0
+  mute_mic_during_call: false
+  samsung_uplink_mode: "translation_tx_mute"
+  downlink_channel_mode: "auto_rx"
+  downlink_echo_suppress_mode: "off"
+  echo_gate_hangover_ms: 350
+
+gateway:
+  host: 127.0.0.1
+  port: 18780
+  auth_token: ""
+  db_path: /var/lib/flip4-call-agent/calls.db
+  agent_name: flip4-call-agent
+  aec_enabled: true
+  aec_stream_delay_ms: 80
+  aec_noise_suppression: false
+  aec_high_pass_filter: true
+
+notifier:
+  local_log: true
+  admin_webhook_enabled: false
+  telegram_enabled: false
+  slack_enabled: false
+  agent_relay_enabled: false
