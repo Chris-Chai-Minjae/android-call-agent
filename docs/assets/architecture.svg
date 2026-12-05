@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 264" width="1120" height="264" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">Android Call Agent 4-stage architecture</title>
-  <desc id="arch-desc">Caller connects via VoLTE and SMS/LMS/RCS to a Rooted Samsung Android 12-14 device (:18765/:18766), bridged over Wi-Fi LAN with shared token auth (or optional USB ADB) to Python CallGateway (AEC3, Policy, SQLite, SmsResponder), and routed over LiveKit WebRTC and stdio to AgentWorker and MCP Server.</desc>
+  <desc id="arch-desc">Caller connects via VoLTE and SMS/LMS/RCS to a Rooted Samsung Android 12-14 device (:18765/:18766), bridged over Wi-Fi LAN with shared token auth (or optional USB ADB) to Python CallGateway (AEC3, Policy, SQLite, SmsResponder), and routed over LiveKit WebRTC and stdio or Streamable HTTP MCP to AgentWorker and MCP Server.</desc>
   <style>
     svg {
       --bg: #ffffff;
@@ -80,7 +80,8 @@
   <!-- Connector 3 -> 4 -->
   <line x1="840" y1="132" x2="882" y2="132" class="link-line" marker-start="url(#arr-start)" marker-end="url(#arr-end)"/>
   <text x="861" y="108" text-anchor="middle" class="link-label">WebRTC</text>
-  <text x="861" y="158" text-anchor="middle" class="link-label">stdio MCP</text>
+  <text x="861" y="158" text-anchor="middle" class="link-label">stdio /</text>
+  <text x="861" y="172" text-anchor="middle" class="link-label">HTTP MCP</text>
 
   <!-- Node 4 -->
   <rect x="890" y="42" width="210" height="180" rx="10" class="card"/>
@@ -89,5 +90,5 @@
   <text x="910" y="136" class="title">+ MCP Server</text>
   <text x="910" y="164" class="sub">Realtime / Pipeline</text>
   <text x="910" y="186" class="sub">call-control channel</text>
-  <text x="910" y="206" class="sub">11 stdio MCP tools</text>
+  <text x="910" y="206" class="sub">13 MCP tools (:18781)</text>
 </svg>

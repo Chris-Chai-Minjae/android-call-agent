@@ -10,6 +10,8 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 InboundMode = Literal["disabled", "whitelist", "non_contacts", "all"]
+OutboundMode = Literal["disabled", "whitelist", "all"]
+PersonaMode = Literal["organization", "personal"]
 SamsungUplinkMode = Literal["translation_tx_mute", "screen_call", "plain"]
 DownlinkChannelMode = Literal["auto_rx", "left", "right", "mix"]
 DownlinkEchoSuppressMode = Literal["mute_during_uplink", "attenuate", "off"]
@@ -25,6 +27,33 @@ class InboundConfig(BaseModel):
     blocklist: list[str] = Field(default_factory=list)
     ring_delay_sec: float = Field(default=3.0, ge=0.0, le=30.0)
     max_call_duration_sec: int = Field(default=300, ge=15, le=3600)
+
+
+class OutboundConfig(BaseModel):
+    mode: OutboundMode = "disabled"
+    allowlist: list[str] = Field(default_factory=list)
+    blocklist: list[str] = Field(default_factory=list)
+    max_calls_per_hour: int = Field(default=10, ge=1, le=200)
+    max_call_duration_sec: int = Field(default=300, ge=15, le=3600)
+    block_emergency_and_paid: bool = True
+    default_persona_mode: PersonaMode = "organization"
+
+
+class PersonalPersonaConfig(BaseModel):
+    default_intro: str = "안녕하세요, 요청받아 대신 연락드린 AI 비서입니다."
+    style: str = (
+        "자연스럽고 정중한 한국어 존댓말을 사용합니다. "
+        "전화 통화 호흡에 맞게 한 번에 1~2문장으로 짧고 명확하게 말합니다."
+    )
+    forbidden_topics: list[str] = Field(
+        default_factory=lambda: [
+            "주민등록번호",
+            "계좌번호 및 비밀번호",
+            "신용카드 번호 및 CVC",
+            "인증번호(OTP) 및 보안카드",
+            "임의 결제·송금·계약 확정",
+        ]
+    )
 
 
 class SmsConfig(BaseModel):
@@ -221,6 +250,16 @@ class GatewayConfig(BaseModel):
     aec_high_pass_filter: bool = True
 
 
+class McpConfig(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = Field(default=18781, ge=1, le=65535)
+    path: str = "/mcp"
+    auth_token: str = ""
+    allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1:*", "localhost:*", "[::1]:*"])
+    stateless_http: bool = True
+    json_response: bool = True
+
+
 class NotifierConfig(BaseModel):
     local_log: bool = True
     admin_webhook_enabled: bool = False
@@ -238,12 +277,15 @@ class NotifierConfig(BaseModel):
 
 class AppConfig(BaseModel):
     inbound: InboundConfig = Field(default_factory=InboundConfig)
+    outbound: OutboundConfig = Field(default_factory=OutboundConfig)
     sms: SmsConfig = Field(default_factory=SmsConfig)
     persona: PersonaConfig = Field(default_factory=PersonaConfig)
+    personal_persona: PersonalPersonaConfig = Field(default_factory=PersonalPersonaConfig)
     booking_api: BookingApiConfig = Field(default_factory=BookingApiConfig)
     voice_pipeline: VoicePipelineConfig = Field(default_factory=VoicePipelineConfig)
     bridge: BridgeConfig = Field(default_factory=BridgeConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
+    mcp: McpConfig = Field(default_factory=McpConfig)
     notifier: NotifierConfig = Field(default_factory=NotifierConfig)
 
 
@@ -291,6 +333,73 @@ def should_answer_inbound(
         if has_contact:
             return False, "known_contact"
         return True, "non_contact"
+
+    if policy.mode == "all":
+        return True, "all_allowed"
+
+    return False, f"unsupported_mode:{policy.mode}"
+
+
+_EMERGENCY_AND_PUBLIC_NUMBERS: frozenset[str] = frozenset(
+    {
+        "112",
+        "119",
+        "110",
+        "111",
+        "113",
+        "114",
+        "117",
+        "118",
+        "120",
+        "122",
+        "125",
+        "128",
+        "129",
+        "1300",
+        "1301",
+        "1339",
+        "1366",
+        "1388",
+        "182",
+        "911",
+        "999",
+    }
+)
+
+
+def should_allow_outbound(policy: OutboundConfig, number: str | None) -> tuple[bool, str]:
+    """Evaluate outbound call safety policy and return (allowed, reason)."""
+    raw = (number or "").strip()
+    norm_number = normalize_phone_number(raw)
+    if not norm_number:
+        return False, "missing_number"
+
+    cleaned_raw = re.sub(r"[\s\-().]", "", raw)
+    if cleaned_raw.startswith("+"):
+        cleaned_raw = cleaned_raw[1:]
+    if not cleaned_raw.isdigit() or not norm_number.isdigit():
+        return False, "invalid_number"
+
+    if policy.mode == "disabled":
+        return False, "outbound_disabled"
+
+    if policy.block_emergency_and_paid:
+        if norm_number in _EMERGENCY_AND_PUBLIC_NUMBERS:
+            return False, "emergency_number_blocked"
+        if norm_number.startswith("060"):
+            return False, "paid_number_blocked"
+        if len(norm_number) < 8:
+            return False, "shortcode_blocked"
+
+    norm_blocklist = {normalize_phone_number(n) for n in policy.blocklist if normalize_phone_number(n)}
+    if norm_number in norm_blocklist:
+        return False, "blocklisted"
+
+    if policy.mode == "whitelist":
+        norm_allowlist = {normalize_phone_number(n) for n in policy.allowlist if normalize_phone_number(n)}
+        if norm_number in norm_allowlist:
+            return True, "whitelisted"
+        return False, "not_in_allowlist"
 
     if policy.mode == "all":
         return True, "all_allowed"
@@ -423,8 +532,31 @@ def load_config(config_path: str | Path | None = None, *, load_env: bool = True)
         cfg.booking_api.base_url = env_booking_url.rstrip("/")
 
     env_token = os.getenv("GATEWAY_AUTH_TOKEN", "").strip()
-    if env_token and not cfg.gateway.auth_token:
+    if env_token:
         cfg.gateway.auth_token = env_token
+
+    env_mcp_token = os.getenv("MCP_AUTH_TOKEN", "").strip()
+    if env_mcp_token:
+        cfg.mcp.auth_token = env_mcp_token
+
+    env_mcp_host = os.getenv("MCP_HOST", "").strip()
+    if env_mcp_host:
+        cfg.mcp.host = env_mcp_host
+
+    env_mcp_port = os.getenv("MCP_PORT", "").strip()
+    if env_mcp_port:
+        try:
+            parsed_port = int(env_mcp_port)
+            if 1 <= parsed_port <= 65535:
+                cfg.mcp.port = parsed_port
+        except ValueError:
+            pass
+
+    env_mcp_allowed_hosts = os.getenv("MCP_ALLOWED_HOSTS", "").strip()
+    if env_mcp_allowed_hosts:
+        hosts = [h.strip() for h in env_mcp_allowed_hosts.split(",") if h.strip()]
+        if hosts:
+            cfg.mcp.allowed_hosts = hosts
 
     env_db = os.getenv("FLIP4_DB_PATH", "").strip()
     if env_db:

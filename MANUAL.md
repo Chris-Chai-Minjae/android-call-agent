@@ -43,18 +43,18 @@
 │  • LiveKit 룸 생성 + Agent Dispatch + DataChannel (call-control)     │
 │  • SmsResponder (문자 이력 기반 LLM 자동응대 + rate limit)            │
 └────────────┬───────────────────────────────────────┬─────────────────┘
-             │ LiveKit WebRTC (16kHz Audio + JSON)   │ stdio MCP
+             │ LiveKit WebRTC (16kHz Audio + JSON)   │ stdio · HTTP MCP (/mcp)
              ▼                                       ▼
 ┌────────────────────────────────────┐   ┌─────────────────────────────┐
-│ 3. LiveKit AgentWorker             │   │ 4. MCP Client (Claude 등)   │
-│  • Realtime: openai/gpt-realtime   │   │  • make_call / hangup_call  │
-│    또는 Pipeline (STT+LLM+TTS)     │   │  • send_sms / list_sms      │
-│  • Barge-in 감지 시 flush_uplink   │   │  • get/set_inbound_policy   │
-│  • 도구: end_call                  │   │  • get/set_sms_policy       │
-│          send_sms_to_caller        │   └─────────────────────────────┘
-│          check_consultation_avail  │
-│  • 종료 요약 + admin_webhook 전송  │
-└────────────────────────────────────┘
+│ 3. LiveKit AgentWorker             │   │ 4. MCP Client (로컬/원격)   │
+│  • Realtime: openai/gpt-realtime   │   │  • make_call (personal/org, │
+│    또는 Pipeline (STT+LLM+TTS)     │   │    caller_identity, dry_run)│
+│  • CallAssistant / PersonalCall    │   │  • hangup / status / calls  │
+│  • Barge-in 감지 시 flush_uplink   │   │  • get/set_outbound_policy  │
+│  • 도구: end_call / send_sms       │   │  • get/set_inbound_policy   │
+│    check_consultation_availability │   │  • send/list_sms · sms_pol  │
+│  • 종료 요약 + admin_webhook 전송  │   │  • Bearer + allowed_hosts   │
+└────────────────────────────────────┘   └─────────────────────────────┘
 ```
 
 ### 주요 통신 포트
@@ -63,6 +63,7 @@
 | `18765` | HTTP / WebSocket (`/events`) | Gateway → Phone | 상태 조회, 통화 제어, SMS 송수신, 이벤트 구독 |
 | `18766` | Framed TCP (`!BI` 헤더 + payload) | 양방향 | `16kHz 16-bit mono PCM` (20ms=640B) 실시간 오디오 |
 | `18780` | HTTP (기본 `127.0.0.1`) | CLI/MCP → Gateway | 로컬 제어 API (`/health`, `/calls/*`, `/sms/*`, `/policy/*`) |
+| `18781` | HTTP (`/mcp`, `/healthz`) | 원격 MCP 클라이언트 → MCP | `flip4-call-agent mcp --transport streamable-http` (`Bearer` + `allowed_hosts`, Caddy/Cloudflare Tunnel) |
 
 ---
 
@@ -107,6 +108,11 @@ LIVEKIT_API_SECRET=<YOUR_LIVEKIT_API_SECRET>
 # 무선 LAN 브리지 공유 인증 토큰 (openssl rand -hex 32)
 BRIDGE_AUTH_TOKEN=<YOUR_64HEX_TOKEN>
 
+# 선택: 원격 Streamable HTTP MCP / Gateway HTTP 인증 (비-루프백 바인딩 시 MCP_AUTH_TOKEN 필수)
+# GATEWAY_AUTH_TOKEN=<YOUR_GATEWAY_TOKEN>
+# MCP_AUTH_TOKEN=<YOUR_MCP_TOKEN>
+# MCP_ALLOWED_HOSTS=call.example.com,call.example.com:*,127.0.0.1:*,localhost:*
+
 # 선택: 초기 ADB 배포 시 무선(<PHONE_WIFI_IP>:<ADB_PORT>) 또는 USB 시리얼 지정
 # FLIP4_ADB_SERIAL=<PHONE_WIFI_IP>:<ADB_PORT>
 ```
@@ -121,8 +127,8 @@ BRIDGE_AUTH_TOKEN=<YOUR_64HEX_TOKEN>
 cp config.example.yaml config.yaml
 ```
 
-1. **무선 브리지 기본 연결 (`bridge`) 및 초기 테스트 수신 정책 (`inbound` & `sms`)**
-   상시 무선 운영에서는 `config.yaml`의 `bridge.host`를 단말 Wi-Fi IP로 지정하고 `bridge.auto_adb_forward: false`로 둡니다. 수신 정책 기본값은 안전을 위해 모두 `disabled`이므로, 첫 테스트에서는 **본인 테스트 번호 1개만** `whitelist`로 허용하세요.
+1. **무선 브리지 기본 연결 (`bridge`) 및 초기 테스트 수·발신 정책 (`inbound`, `outbound`, `sms`)**
+   상시 무선 운영에서는 `config.yaml`의 `bridge.host`를 단말 Wi-Fi IP로 지정하고 `bridge.auto_adb_forward: false`로 둡니다. 수신·발신·문자 정책 기본값은 안전을 위해 모두 `disabled`이므로, 첫 테스트에서는 **본인 테스트 번호 1개만** `whitelist`로 허용하세요.
 
    ```yaml
    bridge:
@@ -136,6 +142,15 @@ cp config.example.yaml config.yaml
      ring_delay_sec: 3
      max_call_duration_sec: 300
 
+   outbound:
+     mode: whitelist
+     allowlist:
+       - "010-1234-5678"
+     max_calls_per_hour: 10
+     max_call_duration_sec: 300
+     block_emergency_and_paid: true
+     default_persona_mode: organization
+
    sms:
      enabled: true
      inbound_reply_mode: whitelist
@@ -146,8 +161,10 @@ cp config.example.yaml config.yaml
      max_replies_per_sender_per_hour: 5
    ```
 
-2. **`persona` 섹션 수정 (병원·사무소·고객센터·매장 공통)**
-   `config.yaml`의 `persona:` 값만 바꾸면 전화 음성 프롬프트(`agent_worker.py`)와 문자 자동응대 프롬프트(`sms_responder.py`)에 동시에 반영됩니다.
+   - **발신 안전 가드레일:** 허용 목록에 있더라도 긴급전화(`112`, `119`, `911`, `110`, `1339`), 유료번호(`060`), 8자리 미만 단축번호(`1588-XXXX` 8자리는 허용)는 항상 차단되며, `PUT /policy/outbound`나 MCP `set_outbound_policy`로 `block_emergency_and_paid`를 비활성화할 수 없습니다. MCP `make_call(..., dry_run=True)`는 실제 발신·DB 저장 없이 정책 통과 여부만 사전 확인합니다.
+
+2. **`persona` vs `personal_persona` 이중 프로필 (`organization` · `personal`)**
+   `config.yaml`의 `persona:` 값만 바꾸면 전화 음성 프롬프트(`CallAssistant`, `agent_worker.py`)와 문자 자동응대 프롬프트(`sms_responder.py`)에 동시에 반영됩니다. 반대로 MCP `make_call`은 기본 `persona_mode="personal"`(`PersonalCallAssistant`)로 동작해 `personal_persona`(`default_intro`, `style`, `forbidden_topics`)만 사용하며 `caller_identity`를 주지 않는 한 기관명·주소·`check_consultation_availability` 도구를 노출하지 않습니다.
    - `business_name`: 상호/기관명 (예: `"튼튼내과의원"`, `"세무법인 예시"`, `"OO 예약센터"`)
    - `office_address`, `secondary_address`: 지점/주소 안내
    - `representative_name`: 담당자/원장/팀명
@@ -324,16 +341,19 @@ sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
 # /etc/flip4-call-agent/env 작성 (chmod 600, chown flip4:flip4)
 #   BRIDGE_AUTH_TOKEN=<단말에 저장한 64자리 토큰>
 
-# 4) systemd 유닛 등록 및 시작
-sudo cp deploy/flip4-gateway.service /etc/systemd/system/
-sudo cp deploy/flip4-agent.service /etc/systemd/system/
+# 4) systemd 유닛 등록 및 시작 (원격 MCP 필요 시 flip4-mcp.service 함께 등록)
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service deploy/flip4-mcp.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now flip4-gateway.service flip4-agent.service
+# 원격 Streamable HTTP MCP(/mcp, :18781) 활성화 시:
+# sudo systemctl enable --now flip4-mcp.service
 
 # 5) 상태 및 실시간 로그 확인
-sudo systemctl status flip4-gateway flip4-agent
-sudo journalctl -u flip4-gateway -u flip4-agent -f
+sudo systemctl status flip4-gateway flip4-agent flip4-mcp
+sudo journalctl -u flip4-gateway -u flip4-agent -u flip4-mcp -f
 ```
+
+> **원격 MCP 리버스 프록시(`deploy/caddy-mcp.example.caddy` · Cloudflare Tunnel):** `/etc/flip4-call-agent/env`에 `MCP_AUTH_TOKEN`과 `MCP_ALLOWED_HOSTS`를 설정해 `flip4-mcp.service`가 `127.0.0.1:18781/mcp`에서 `Bearer` 토큰 및 `Host` 헤더(DNS 리바인딩 방어)를 검증하도록 두고, 앞단에 Caddy(`deploy/caddy-mcp.example.caddy` — `Authorization` 로그 마스킹, `/` · `/healthz`에 `404` 응답) 또는 Cloudflare Tunnel을 연결하세요. 비-루프백 호스트에 `auth_token` 없이 바인딩하면 즉시 기동이 거부됩니다.
 
 ---
 

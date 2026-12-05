@@ -12,7 +12,7 @@ from typing import Sequence
 from .agent_worker import run_agent_worker
 from .config import AppConfig, load_config
 from .livekit_gateway import CallGateway, LiveKitRoomConnector
-from .mcp_server import run_mcp_server
+from .mcp_server import run_mcp_http_server, run_mcp_server
 from .phone_client import Flip4UsbBridgeClient
 from .store import CallStore
 
@@ -46,7 +46,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="LiveKit Agents worker CLI subcommand",
     )
 
-    sub.add_parser("mcp", help="Run stdio MCP server for Claude Code / Claude Desktop")
+    mcp_p = sub.add_parser("mcp", help="Run MCP server (stdio or Streamable HTTP)")
+    mcp_p.add_argument(
+        "--transport",
+        default="stdio",
+        choices=["stdio", "streamable-http"],
+        help="MCP transport protocol",
+    )
+    mcp_p.add_argument("--host", default=None, help="Bind host for streamable-http transport")
+    mcp_p.add_argument("--port", type=int, default=None, help="Bind port for streamable-http transport")
+    mcp_p.add_argument("--path", default=None, help="Endpoint path for streamable-http transport")
 
     status_p = sub.add_parser("status", help="Inspect gateway and Android bridge health status")
     status_p.add_argument("--bridge-only", action="store_true", help="Query Android bridge directly")
@@ -143,7 +152,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_agent_worker()
         return 0
     if args.command == "mcp":
-        run_mcp_server(cfg)
+        if args.transport == "streamable-http":
+            run_mcp_http_server(cfg, host=args.host, port=args.port, path=args.path)
+        else:
+            run_mcp_server(cfg)
         return 0
     if args.command == "status":
         out = asyncio.run(_run_status(cfg, bridge_only=args.bridge_only))

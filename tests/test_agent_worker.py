@@ -17,6 +17,8 @@ from flip4_call_agent import agent_worker as aw_mod
 from flip4_call_agent.agent_worker import (
     CallAssistant,
     CallSessionLifecycle,
+    PersonalCallAssistant,
+    _build_initial_greeting_instructions,
     build_system_instructions,
     build_voice_session,
     call_agent_session,
@@ -30,6 +32,7 @@ from flip4_call_agent.config import (
     BookingApiConfig,
     GatewayConfig,
     PersonaConfig,
+    PersonalPersonaConfig,
     RealtimeConfig,
     STTConfig,
     VoicePipelineConfig,
@@ -1245,3 +1248,164 @@ async def test_call_assistant_realtime_audio_output_node_prewarm_gate(tmp_path: 
         await lifecycle.finalize("completed")
     finally:
         await store.close()
+
+
+def test_personal_mode_system_instructions_and_greeting_zero_organization_leakage():
+    persona = PersonaConfig()
+    personal_cfg = PersonalPersonaConfig()
+    forbidden_terms = (
+        "샘플 상담센터",
+        "상담센터",
+        "example.com",
+        "02-0000-0000",
+        "010-0000-0000",
+        "세종대로",
+        "check_consultation_availability",
+    )
+
+    for caller_identity in ("", "김민수"):
+        prompt = build_system_instructions(
+            {
+                "direction": "outbound",
+                "caller_number": "01012345678",
+                "outbound_purpose": "식당 예약 확인",
+                "outbound_context": "금요일 저녁 7시 2명",
+                "persona_mode": "personal",
+                "caller_identity": caller_identity,
+            },
+            persona,
+            personal_persona=personal_cfg,
+        )
+        greeting = _build_initial_greeting_instructions(
+            "outbound",
+            persona,
+            persona_mode="personal",
+            caller_identity=caller_identity,
+            personal_persona=personal_cfg,
+        )
+        for text in (prompt, greeting):
+            for term in forbidden_terms:
+                assert term not in text
+        assert "식당 예약 확인" in prompt
+        if caller_identity:
+            assert caller_identity in prompt
+            assert caller_identity in greeting
+        else:
+            assert personal_cfg.default_intro in prompt
+            assert personal_cfg.default_intro in greeting
+
+    # PersonalCallAssistant must NOT expose check_consultation_availability
+    personal_assistant = PersonalCallAssistant(instructions="개인 발신", ctx=None, call_id="p-1")
+    personal_tool_names = {t.info.name for t in personal_assistant.tools}  # type: ignore[attr-defined]
+    assert personal_tool_names == {"end_call", "send_sms_to_caller"}
+    assert "check_consultation_availability" not in personal_tool_names
+
+    org_assistant = CallAssistant(instructions="기관", ctx=None, call_id="o-1")
+    org_tool_names = {t.info.name for t in org_assistant.tools}  # type: ignore[attr-defined]
+    assert {"end_call", "send_sms_to_caller", "check_consultation_availability"} <= org_tool_names
+
+
+def test_personal_mode_summary_and_intake_skip_organization_heuristics():
+    meta = {
+        "direction": "outbound",
+        "caller_number": "01012345678",
+        "outbound_purpose": "병원 예약 변경",
+        "persona_mode": "personal",
+    }
+    turns_no_callback = [
+        TranscriptTurn(call_id="p1", speaker="agent", text="안녕하세요, 요청받아 대신 연락드린 AI 비서입니다."),
+        TranscriptTurn(call_id="p1", speaker="caller", text="네, 금요일 3시로 변경되었습니다."),
+    ]
+    intake1, follow_up1 = extract_intake_fields(meta, turns_no_callback)
+    assert intake1.inquiry_category is None
+    assert intake1.consultation_type is None
+    assert follow_up1 is False
+    summary1, followup1 = generate_call_summary(meta, turns_no_callback, duration_sec=12.3)
+    assert "병원 예약 변경" in summary1
+    assert followup1 == "개인 발신 결과 확인"
+
+    turns_with_callback = [
+        TranscriptTurn(call_id="p2", speaker="caller", text="확인 후 다시 연락 부탁드립니다."),
+    ]
+    intake2, follow_up2 = extract_intake_fields(meta, turns_with_callback)
+    assert intake2.inquiry_category is None
+    assert follow_up2 is True
+    _, followup2 = generate_call_summary(meta, turns_with_callback, duration_sec=9.0)
+    assert "회신 연락 필요" in followup2
+
+
+async def test_call_agent_session_personal_mode_uses_personal_assistant(tmp_path: Path, monkeypatch):
+    cfg = AppConfig(gateway=GatewayConfig(db_path=str(tmp_path / "personal_session.db")))
+    start_calls: list[dict[str, object]] = []
+    reply_calls: list[dict[str, object]] = []
+    shutdown_callbacks: list[object] = []
+
+    class FakeInput:
+        def set_audio_enabled(self, enabled: bool) -> None:
+            return None
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.input = FakeInput()
+
+        def on(self, _event_name: str):
+            def decorator(fn):
+                return fn
+            return decorator
+
+        async def start(self, **kwargs):
+            start_calls.append(kwargs)
+
+        async def generate_reply(self, **kwargs):
+            reply_calls.append(kwargs)
+
+    class FakeRoom:
+        def __init__(self) -> None:
+            self.name = "room-personal-1"
+            self.metadata = ""
+            self.local_participant = SimpleNamespace(publish_data=self._publish_data)
+
+        async def _publish_data(self, *args, **kwargs):
+            return None
+
+    class FakeCtx:
+        def __init__(self) -> None:
+            self.job = SimpleNamespace(
+                metadata=json.dumps(
+                    {
+                        "call_id": "out-personal-1",
+                        "direction": "outbound",
+                        "caller_number": "01055556666",
+                        "outbound_purpose": "예약 문의",
+                        "persona_mode": "personal",
+                        "caller_identity": "박지훈",
+                    }
+                )
+            )
+            self.room = FakeRoom()
+            self.proc = SimpleNamespace(userdata={})
+
+        async def connect(self) -> None:
+            return None
+
+        def add_shutdown_callback(self, cb) -> None:
+            shutdown_callbacks.append(cb)
+
+    monkeypatch.setattr(aw_mod, "load_config", lambda: cfg)
+    monkeypatch.setattr(aw_mod, "build_voice_session", lambda *_args, **_kwargs: FakeSession())
+
+    ctx = FakeCtx()
+    try:
+        await call_agent_session(ctx)  # type: ignore[arg-type]
+    finally:
+        for cb in shutdown_callbacks:
+            await cb("test_cleanup")  # type: ignore[misc]
+
+    assert len(start_calls) == 1
+    agent_obj = start_calls[0]["agent"]
+    assert type(agent_obj) is PersonalCallAssistant
+    assert not isinstance(agent_obj, CallAssistant)
+    assert len(reply_calls) == 1
+    assert "박지훈" in str(reply_calls[0]["instructions"])
+    assert "샘플 상담센터" not in str(reply_calls[0]["instructions"])
+    assert "example.com" not in str(reply_calls[0]["instructions"])

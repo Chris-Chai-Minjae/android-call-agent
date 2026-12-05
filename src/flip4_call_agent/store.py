@@ -339,6 +339,21 @@ class CallStore:
             rows = await cur.fetchall()
         return [self._row_to_call(r) for r in rows]
 
+    async def count_outbound_calls_since(self, since: str | datetime) -> int:
+        await self.initialize()
+        cutoff = _coerce_since_iso(since)
+        async with self._lock:
+            conn = self._require_conn()
+            cur = await conn.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM calls
+                WHERE direction = 'outbound' AND started_at >= ?
+                """,
+                (cutoff,),
+            )
+            row = await cur.fetchone()
+        return int(row["cnt"]) if row is not None else 0
+
     async def list_pending_webhook_calls(self, limit: int = 50) -> list[CallRecord]:
         """List calls whose admin webhook has not yet succeeded (`pending` or `failed`) for replay."""
         await self.initialize()

@@ -159,7 +159,7 @@
     </nav>
   </div>
 
-  <div class="kicker">Android Call Agent · v1.0 Starter · Setup &amp; Operations Guide</div>
+  <div class="kicker">Android Call Agent · v1.1 · Setup &amp; Operations Guide</div>
   <h1>Building a Korean AI Call &amp; SMS System<br>with Rooted Samsung Android &amp; LiveKit</h1>
   <p class="sub">Walk through every layer without a VoIP SIP trunk or a persistent USB cable: connect a SIM-enabled, rooted Samsung Android (12–14, Magisk) handset over Wi-Fi LAN to your telephony/messaging bridge, from wireless-first quick start to 24/7 Linux/LXC deployment, industry personas, external booking webhooks, and FAQs.</p>
 
@@ -207,7 +207,7 @@ uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
   </div>
   <figure class="svg">
     <img src="assets/architecture.svg" width="1120" height="264" alt="4-stage flow diagram: Caller handset, Rooted Samsung Android 12-14 bridge, Python CallGateway, LiveKit AgentWorker and MCP Server">
-    <figcaption>Caller (VoLTE · SMS/LMS/RCS) ↔ Samsung Android Bridge (:18765/:18766) ↔ Python CallGateway (127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio MCP Server.</figcaption>
+    <figcaption>Caller (VoLTE · SMS/LMS/RCS) ↔ Samsung Android Bridge (:18765/:18766) ↔ Python CallGateway (127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP Server (:18781/mcp, 13 tools).</figcaption>
   </figure>
   <div class="table-wrap">
     <table>
@@ -238,6 +238,12 @@ uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
           <td>HTTP (default <code>127.0.0.1</code>)</td>
           <td>CLI / MCP → Gateway</td>
           <td>Local control API (<code>/health</code>, <code>/calls/*</code>, <code>/sms/*</code>, <code>/policy/*</code>)</td>
+        </tr>
+        <tr>
+          <td><code>18781</code></td>
+          <td>Streamable HTTP (<code>/mcp</code>, <code>/healthz</code>)</td>
+          <td>Remote MCP → MCP Server</td>
+          <td>Remote agent hub transport (<code>Bearer</code> auth + <code>allowed_hosts</code>; use Caddy or Cloudflare Tunnel)</td>
         </tr>
       </tbody>
     </table>
@@ -274,7 +280,7 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <div class="danger">
     <div class="label">First-Test Safety Rule</div>
     <div class="name">Never start live testing with <code>mode: all</code></div>
-    <p>Both <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> ship set to <code>disabled</code> in <code>config.example.yaml</code>. For wireless operation, set <code>bridge.host</code> to your phone's Wi-Fi IP and keep <code>bridge.auto_adb_forward: false</code>, then switch inbound modes to <code>whitelist</code> with only your test phone number in <code>allowlist</code>.</p>
+    <p><code>inbound.mode</code>, <code>outbound.mode</code>, and <code>sms.inbound_reply_mode</code> all ship set to <code>disabled</code> in <code>config.example.yaml</code> and <code>deploy/config.lxc.example.yaml</code>. For wireless operation, set <code>bridge.host</code> to your phone's Wi-Fi IP and keep <code>bridge.auto_adb_forward: false</code>, then switch modes to <code>whitelist</code> with only your test phone number in <code>allowlist</code>.</p>
   </div>
   <div class="codecard">
     <div class="cc-head">Build, Wireless Deploy &amp; Run Commands (No USB Required)</div>
@@ -313,6 +319,14 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
     <div class="label">Voice Pipeline Modes</div>
     <span class="word"><code>voice_pipeline.mode</code>: <code>realtime</code> vs <code>pipeline</code></span>
     <div class="meaning"><strong>realtime (default):</strong> Single low-latency <code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> (<code>ko</code>) model.<br><strong>pipeline:</strong> Modular <code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD.</div>
+  </div>
+  <div class="card-block">
+    <div class="case-label">v1.1 Outbound Profiles &amp; Guardrails</div>
+    <h3>Dual <code>organization</code> vs <code>personal</code> Profiles · <code>dry_run</code> · Hard Blocks</h3>
+    <ul>
+      <li><strong>Profile isolation:</strong> <code>outbound.default_persona_mode</code> is <code>organization</code> (<code>CallAssistant</code>), while MCP <code>make_call</code> defaults to <code>persona_mode="personal"</code> (<code>PersonalCallAssistant</code>). In <code>personal</code> mode, only <code>personal_persona</code> is used, org identity and <code>check_consultation_availability</code> are excluded, and a caller name is included only if <code>caller_identity</code> is passed.</li>
+      <li><strong>Guardrails &amp; <code>dry_run</code>:</strong> <code>should_allow_outbound</code> unconditionally blocks emergency numbers (<code>112</code>, <code>119</code>, <code>911</code>, <code>110</code>, <code>1339</code>), paid <code>060</code> lines, and &lt;8-digit shortcodes (preserving 8-digit lines like <code>1588-XXXX</code>) and cannot be disabled via <code>PUT /policy/outbound</code>. Rate limiting (<code>max_calls_per_hour: 10</code>, HTTP <code>429</code>) and <code>dry_run=True</code> preflight checks ship built in.</li>
+    </ul>
   </div>
 
   <h2 id="c5"><span class="num">5</span>Korean Carrier SMS, LMS &amp; RCS Internals</h2>
@@ -371,9 +385,11 @@ cd /opt/flip4-call-agent &amp;&amp; sudo -u flip4 uv sync --no-dev
 sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
 # Set bridge.host to the phone's static IP and keep auto_adb_forward: false
 # Write /etc/flip4-call-agent/livekit.env (LIVEKIT_*) and /etc/flip4-call-agent/env (BRIDGE_AUTH_TOKEN), chmod 600
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
-sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
-    <div class="cb-foot">HTTP/WS authenticates with <code>Authorization: Bearer &lt;token&gt;</code>; TCP audio validates <code>CTRL_AUTH (0x08)</code> on its initial frame.</div>
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service deploy/flip4-mcp.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service
+# Optional remote Streamable HTTP MCP (/mcp on :18781) behind deploy/caddy-mcp.example.caddy or Cloudflare Tunnel:
+# sudo systemctl enable --now flip4-mcp.service</code></pre>
+    <div class="cb-foot">Phone HTTP/WS checks <code>Authorization: Bearer &lt;token&gt;</code>, TCP audio validates <code>CTRL_AUTH (0x08)</code>, and remote MCP enforces <code>MCP_AUTH_TOKEN</code> + <code>MCP_ALLOWED_HOSTS</code>.</div>
   </div>
 
   <h2 id="c7"><span class="num">7</span>Optional <code>booking_api</code> &amp; <code>admin_webhook</code> v1.0 Contracts</h2>
@@ -471,7 +487,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
   </div>
 
   <div class="meta">
-    <span>Android Call Agent v1.0 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub Repository</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">MANUAL.md (KO)</a></span>
+    <span>Android Call Agent v1.1 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub Repository</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">MANUAL.md (KO)</a></span>
     <span><a href="index.html?lang=en">Back to Landing Page</a></span>
   </div>
 </div>

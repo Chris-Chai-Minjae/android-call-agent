@@ -4,16 +4,16 @@
 
 <img src="docs/assets/logo.svg" alt="Android Call Agent logo" width="72">
 
-**An open-source starter (`v1.0`) that turns a rooted Samsung Android (12–14, Magisk) phone into a dedicated telephony & SMS/LMS/RCS bridge for Korean AI voice and text agents—with no SIP trunk required.**
+**An open-source starter (`v1.1`) that turns a rooted Samsung Android (12–14, Magisk) phone into a dedicated telephony & SMS/LMS/RCS bridge for Korean AI voice and text agents—with no SIP trunk required.**
 
 Connect a real SIM-enabled Samsung handset to **LiveKit Agents + OpenAI Realtime / Cartesia Pipeline + WebRTC AEC3** running on macOS, Linux, or a Proxmox LXC host. Edit only the `persona` block in `config.yaml` to adapt the assistant for clinics, law or tax offices, support desks, or reservation-based businesses. (Verified on Samsung Galaxy Z Flip 4, MIT License)
 
 - **No USB cable required (wireless Wi-Fi LAN default):** Continuous runtime operation connects over a static Wi-Fi IP + `64`-char hex shared token (`Authorization: Bearer` and initial TCP audio frame `CTRL_AUTH 0x08`) + Magisk boot autostart (`auto_adb_forward: false`) with zero USB or ADB dependency. Even the one-time initial deploy works wirelessly via Android 12–14 **Wireless Debugging (`adb pair` / `adb connect`)**; USB loopback (`127.0.0.1`) is strictly optional for quick local testing.
-- **Safe by default (`disabled`):** Both inbound call auto-answer and SMS auto-reply ship set to `disabled`. Verify end-to-end with your own phone number in `whitelist` mode before enabling broader traffic.
+- **Safe by default (`disabled`) + outbound safety guardrails:** `inbound.mode`, `outbound.mode`, and `sms.inbound_reply_mode` all ship set to `disabled`. Test with your own number in `whitelist` mode first. Outbound policy unconditionally hard-blocks emergency numbers (`112`, `119`, `911`, `110`, `1339`), paid `060` numbers, and `<8`-digit shortcodes (while allowing `1588-XXXX`), enforces `max_calls_per_hour: 10`, and supports `dry_run=True` preview checks.
 - **Korean carrier SMS / LMS / RCS support:** Messages up to `80` bytes (EUC-KR) and `68` characters send as standard SMS; longer Korean messages are encoded in pure Java (`MmsPduBuilder.java`) as a single OMA-TS-MMS-ENC v1.2 `M-Send.req` LMS PDU (`<=2000B`), avoiding carrier UDH multipart drops. Inbound polling covers SMS, Samsung Chat+ (RCS), and MMS.
-- **Local SQLite ledger & `systemd` readiness:** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`, paired with Linux / Proxmox LXC `systemd` units.
+- **Local SQLite ledger & Streamable HTTP MCP (`v1.1`):** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`, and `flip4-call-agent mcp` serves `13` tools plus `personal`/`organization` outbound profiles over both local `stdio` and remote Streamable HTTP (`/mcp`, `:18781`, Bearer auth + `allowed_hosts`).
 
-> **Extended MCP hub update:** This `v1.0` starter exposes `11` local `stdio` MCP tools via `flip4-call-agent mcp`. Extended remote/hub MCP integration is being prepared for a follow-up update.
+> **Included in `v1.1`:** `13` MCP tools (with `get_outbound_policy` and `set_outbound_policy`), `stdio` + remote Streamable HTTP (`/mcp`, `:18781`) transport, `personal` vs `organization` outbound voice personas (`make_call` defaults to `persona_mode="personal"` with `dry_run` preview), immutable outbound safety guardrails, `deploy/flip4-mcp.service`, and `deploy/caddy-mcp.example.caddy`.
 
 **Quick links** · [Landing Page (한국어 · English)](https://chris-chai-minjae.github.io/android-call-agent/?lang=en) · [Setup & Operations Guide](https://chris-chai-minjae.github.io/android-call-agent/guide.en.html) · [Detailed Manual (KO)](MANUAL.md) · [MIT License](LICENSE)
 
@@ -62,7 +62,7 @@ uv run flip4-call-agent --config phone2.yaml gateway
 | **Samsung Android Bridge** (`app_process64`) | `/data/local/tmp/flip4-bridge.dex`<br>`:18765` HTTP/WS · `:18766` TCP | Runs `TelecomController`, `TelephonyAudioEngine` (`TYPE_TELEPHONY` Rx/Tx, `translation_tx_mute`), `SmsController` + `MmsPduBuilder` |
 | **Python CallGateway** (`flip4-call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + token auth (opt. USB ADB forward), WebRTC AEC3 (`10ms` `16kHz`), inbound/SMS policy filter, LiveKit room dispatch, `SmsResponder` |
 | **LiveKit AgentWorker** (`flip4-call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime` (`openai/gpt-realtime-2.1`) or `pipeline` (STT + LLM + TTS + Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
-| **MCP Server** (`flip4-call-agent mcp`) | `stdio` | Exposes `11` call, SMS, and policy control tools for Claude Code / Claude Desktop |
+| **MCP Server** (`flip4-call-agent mcp`) | `stdio` or HTTP `127.0.0.1:18781/mcp` (`/healthz`) | Exposes `13` call, outbound/inbound/SMS policy, and `personal`/`organization` · `dry_run` tools (Bearer + `allowed_hosts`) |
 
 ---
 
@@ -121,10 +121,13 @@ uv run flip4-call-agent calls --limit 10
 
 ---
 
-## 3. Safety Defaults & `persona` Customization
+## 3. Safety Defaults & `persona` / `personal_persona` Customization
 
-- **Default deny (`disabled` → `whitelist`):** `config.example.yaml` sets both `inbound.mode` and `sms.inbound_reply_mode` to `disabled`. Test first in `whitelist` mode with your own test number before switching to `all` or `non_contacts`.
-- **Single `persona` source of truth:** Updating `persona:` in `config.yaml` (`business_name`, `office_address`, `office_phone`, `sms_contact_phone`, `booking_url`, `phone_consultation_info`, `visit_consultation_info`, `service_categories`, `assistant_intro`, `outbound_intro`, `style`, `safety_guardrails`, `forbidden_topics`, etc.) updates both the voice prompt (`agent_worker.py`) and SMS auto-responder (`sms_responder.py`).
+- **Default deny (`disabled` → `whitelist`):** `config.example.yaml` and `deploy/config.lxc.example.yaml` set `inbound.mode`, `outbound.mode`, and `sms.inbound_reply_mode` to `disabled`. Test first in `whitelist` mode with your own number before switching to `all` or `non_contacts`.
+- **Dual outbound personas (`organization` vs `personal`):** `outbound.default_persona_mode` is `organization`, whereas MCP `make_call` defaults to `persona_mode="personal"`:
+  - **`organization` (`CallAssistant`):** Uses `persona:` (`business_name`, `office_address`, `office_phone`, `booking_url`, `service_categories`, etc.) and exposes `check_consultation_availability`.
+  - **`personal` (`PersonalCallAssistant`):** Uses `personal_persona:` (`default_intro`, `style`, `forbidden_topics`) and isolates organization details and booking tools unless `caller_identity` is explicitly provided.
+- **Outbound safety guardrails:** `should_allow_outbound` always blocks emergency numbers (`112`, `119`, `911`, `110`, `1339`), paid `060` numbers, and `<8`-digit shortcodes even if whitelisted (while allowing 8-digit service lines like `1588-XXXX`). `block_emergency_and_paid: true` cannot be disabled via `PUT /policy/outbound`. `max_calls_per_hour` (default `10`, HTTP `429`) and `dry_run=True` preflight checks prevent accidental dials and DB writes.
 - **Samsung `***********` masking mitigation:** Samsung One UI `dumpsys telecom` can mask the caller number immediately after `ACTIVE`. `TelecomController.java` and `CallGateway._handle_active` preserve the real number prewarmed during `RINGING` (unprewarmed masked `ACTIVE` calls are terminated for safety).
 - **Secret isolation:** `.env`, `config.yaml`, `data/`, `*.db`, `*.log`, and `android-bridge/build/` are excluded via `.gitignore`. Env precedence: `process env > .env > LIVEKIT_ENV_FILE (~/.config/android-call-agent/livekit.env)`.
 
@@ -140,14 +143,14 @@ uv run flip4-call-agent calls --limit 10
 
 ---
 
-## 5. Voice Pipeline & MCP Tools (`11` tools)
+## 5. Voice Pipeline & MCP Tools (`13` tools, `stdio` + Streamable HTTP)
 
 ### Voice Modes (`voice_pipeline.mode` in `config.yaml`)
 - **`realtime` (default):** Single low-latency `openai/gpt-realtime-2.1` + `gpt-4o-mini-transcribe` (`ko`) via LiveKit Inference
 - **`pipeline`:** `deepgram/nova-3` or `cartesia/ink-whisper` STT + `google/gemma-4-31b-it` LLM + `cartesia/sonic-3` TTS + `silero` VAD
-- **In-call agent tools:** `end_call`, `send_sms_to_caller`, `check_consultation_availability` (live HTTP query when `booking_api.enabled: true`)
+- **In-call agent tools:** `CallAssistant` (`organization`) exposes `end_call`, `send_sms_to_caller`, and `check_consultation_availability`; `PersonalCallAssistant` (`personal`) exposes only `end_call` and `send_sms_to_caller`.
 
-### Registering the MCP Server (`.mcp.json` / Claude Desktop)
+### Registering MCP (`stdio` local & `streamable-http` remote hub)
 
 ```json
 {
@@ -166,9 +169,18 @@ uv run flip4-call-agent calls --limit 10
 }
 ```
 
-The `11` `stdio` tools exposed by `src/flip4_call_agent/mcp_server.py`:
-- **Call control & history (`5`):** `make_call`, `hangup_call`, `get_call_status`, `list_recent_calls`, `get_call_detail`
-- **Inbound call policy (`2`):** `get_inbound_policy`, `set_inbound_policy`
+For remote hubs and external agents, start the Streamable HTTP transport on `/mcp` (default `127.0.0.1:18781`, `GET /healthz`) behind Caddy (`deploy/caddy-mcp.example.caddy`) or a Cloudflare Tunnel. Non-loopback binds fail fast (`ValueError`) unless `MCP_AUTH_TOKEN` (`mcp.auth_token`) is set, and `MCP_ALLOWED_HOSTS` (`mcp.allowed_hosts`) enforces DNS rebinding protection.
+
+```bash
+# Run remote Streamable HTTP MCP server
+MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
+MCP_ALLOWED_HOSTS="call.example.com,call.example.com:*,127.0.0.1:*,localhost:*" \
+uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
+```
+
+The `13` MCP tools exposed by `src/flip4_call_agent/mcp_server.py`:
+- **Call control & history (`5`):** `make_call` (`persona_mode="personal"|"organization"`, `caller_identity`, `dry_run`), `hangup_call`, `get_call_status`, `list_recent_calls`, `get_call_detail`
+- **Outbound & inbound call policy (`4`):** `get_outbound_policy`, `set_outbound_policy`, `get_inbound_policy`, `set_inbound_policy`
 - **SMS control & policy (`4`):** `send_sms`, `list_sms`, `get_sms_policy`, `set_sms_policy`
 
 ---
@@ -179,7 +191,8 @@ The `11` `stdio` tools exposed by `src/flip4_call_agent/mcp_server.py`:
 - **Deployment files:**
   - [`android-bridge/scripts/magisk_service_flip4_bridge.sh`](android-bridge/scripts/magisk_service_flip4_bridge.sh) — Magisk `service.d` boot autostart script
   - [`deploy/config.lxc.example.yaml`](deploy/config.lxc.example.yaml) — Linux / Proxmox LXC wireless configuration example
-  - [`deploy/flip4-gateway.service`](deploy/flip4-gateway.service) · [`deploy/flip4-agent.service`](deploy/flip4-agent.service) — `systemd` units
+  - [`deploy/flip4-gateway.service`](deploy/flip4-gateway.service) · [`deploy/flip4-agent.service`](deploy/flip4-agent.service) · [`deploy/flip4-mcp.service`](deploy/flip4-mcp.service) — `systemd` units
+  - [`deploy/caddy-mcp.example.caddy`](deploy/caddy-mcp.example.caddy) — Caddy reverse proxy exposing `/mcp`, masking `Authorization` access logs, and returning `404` on `/` and `/healthz`
 - **Run full test suite (Python tests + Java `javac`/`d8` zero anonymous classes + JVM self-tests):**
 
 ```bash

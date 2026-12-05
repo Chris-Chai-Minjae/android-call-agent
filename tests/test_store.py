@@ -53,5 +53,10 @@ async def test_call_store_crud_and_transcript_ordering(tmp_path: Path):
         assert detail.summary == "홍길동님 회의 자료 확인 요청"
         assert [t.speaker for t in detail.turns] == ["agent", "caller"]
         assert detail.turns[1].text == "회의 자료 확인 부탁합니다."
+
+        cnt_all = await store.count_outbound_calls_since("2026-12-04T00:00:00+00:00")
+        assert cnt_all == 1
+        cnt_after = await store.count_outbound_calls_since("2026-12-04T03:00:00+00:00")
+        assert cnt_after == 0
     finally:
         await store.close()

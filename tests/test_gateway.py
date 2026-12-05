@@ -14,7 +14,7 @@ from livekit import rtc
 
 from flip4_call_agent import livekit_gateway as gw_mod
 from flip4_call_agent.audio_utils import SAMPLE_RATE, WebRtcEchoCanceller, encode_wire_frame, pcm16_rms, read_wire_frame, FrameType
-from flip4_call_agent.config import AppConfig, BridgeConfig, GatewayConfig, InboundConfig
+from flip4_call_agent.config import AppConfig, BridgeConfig, GatewayConfig, InboundConfig, OutboundConfig
 from flip4_call_agent.livekit_gateway import (
     CallGateway,
     LiveKitConnector,
@@ -221,6 +221,7 @@ async def test_mute_mic_during_call_false_default_skips_set_mute(tmp_path: Path)
 async def test_outbound_timeout_and_http_control_api(tmp_path: Path):
     cfg = AppConfig(
         inbound=InboundConfig(mode="disabled", max_call_duration_sec=300),
+        outbound=OutboundConfig(mode="all"),
         gateway=GatewayConfig(host="127.0.0.1", port=0, auth_token="secret-tok"),
     )
     phone = MockPhoneTransport()
@@ -784,7 +785,10 @@ async def test_bridge_client_audio_stream_tcp_nodelay_10ms_framing_and_downlink_
 
 
 async def test_outbound_prewarm_and_call_active_signal(tmp_path: Path):
-    cfg = AppConfig(gateway=GatewayConfig(db_path=str(tmp_path / "calls.db")))
+    cfg = AppConfig(
+        outbound=OutboundConfig(mode="all"),
+        gateway=GatewayConfig(db_path=str(tmp_path / "calls.db")),
+    )
     phone = MockPhoneTransport()
     phone.auto_activate_on_dial = False
     connector = FakeLiveKitConnector()
@@ -880,6 +884,7 @@ async def test_inbound_ringing_prewarm_and_call_active_signal(tmp_path: Path):
 async def test_prewarm_cleanup_on_cancel_idle_and_dial_failure(tmp_path: Path):
     cfg = AppConfig(
         inbound=InboundConfig(mode="all", ring_delay_sec=0.5),
+        outbound=OutboundConfig(mode="all"),
         gateway=GatewayConfig(db_path=str(tmp_path / "calls.db")),
     )
     phone = MockPhoneTransport()
@@ -1118,5 +1123,148 @@ async def test_inbound_whitelist_preserves_number_when_active_masked(tmp_path: P
         )
         await _wait_until(lambda: phone.hangup_count == 2)
         assert gateway.active_call is None
+    finally:
+        await gateway.stop()
+
+
+async def test_outbound_dry_run_safety_guardrails_and_policy_api(tmp_path: Path):
+    cfg = AppConfig(
+        outbound=OutboundConfig(mode="all", max_calls_per_hour=2, max_call_duration_sec=180),
+        gateway=GatewayConfig(host="127.0.0.1", port=0, auth_token="gw-secret", db_path=str(tmp_path / "calls.db")),
+    )
+    phone = MockPhoneTransport()
+    phone.auto_activate_on_dial = False
+    connector = FakeLiveKitConnector()
+    store = CallStore(tmp_path / "calls.db")
+    gateway = CallGateway(cfg, phone, connector, store)
+
+    await gateway.start(start_http_api=True)
+    try:
+        base_url = f"http://127.0.0.1:{gateway.bound_port}"
+        async with httpx.AsyncClient(
+            base_url=base_url,
+            headers={"Authorization": "Bearer gw-secret"},
+        ) as client:
+            # 1) dry_run=True produces no side effects (no dial, no LiveKit session, no DB record)
+            r_dry = await client.post(
+                "/calls/outbound",
+                json={
+                    "phone_number": "010-1111-2222",
+                    "purpose": "예약 확인",
+                    "context": "저녁 7시",
+                    "max_duration_sec": 600,
+                    "persona_mode": "personal",
+                    "caller_identity": "김민수",
+                    "dry_run": True,
+                },
+            )
+            assert r_dry.status_code == 200
+            dry_json = r_dry.json()
+            assert dry_json["dry_run"] is True
+            assert dry_json["allowed"] is True
+            assert dry_json["phone_number"] == "01011112222"
+            assert dry_json["persona_mode"] == "personal"
+            assert dry_json["caller_identity"] == "김민수"
+            assert dry_json["max_duration_sec"] == 180
+            assert "김민수 대신 연락드린 AI 비서입니다" in dry_json["intro_preview"]
+            assert phone.dialed_numbers == []
+            assert connector.sessions == []
+            assert await store.list_recent_calls() == []
+
+            r_dry_anon = await client.post(
+                "/calls/outbound",
+                json={
+                    "phone_number": "010-1111-2222",
+                    "purpose": "문의",
+                    "persona_mode": "personal",
+                    "dry_run": True,
+                },
+            )
+            assert r_dry_anon.status_code == 200
+            assert r_dry_anon.json()["intro_preview"] == cfg.personal_persona.default_intro
+
+            # 2) Policy blocks: emergency, 060, shortcode return 403
+            for blocked_num, expected_reason in (
+                ("112", "emergency_number_blocked"),
+                ("060-700-1234", "paid_number_blocked"),
+                ("1234", "shortcode_blocked"),
+            ):
+                r_blk = await client.post(
+                    "/calls/outbound",
+                    json={"phone_number": blocked_num, "purpose": "테스트", "persona_mode": "personal"},
+                )
+                assert r_blk.status_code == 403
+                assert r_blk.json()["policy_reason"] == expected_reason
+            assert phone.dialed_numbers == []
+
+            # 3) GET/PUT /policy/outbound and immutable block_emergency_and_paid
+            r_get = await client.get("/policy/outbound")
+            assert r_get.status_code == 200
+            assert r_get.json()["block_emergency_and_paid"] is True
+
+            r_put = await client.put(
+                "/policy/outbound",
+                json={
+                    "mode": "whitelist",
+                    "allowlist": ["010-2222-3333", "010-3333-4444"],
+                    "block_emergency_and_paid": False,
+                    "default_persona_mode": "personal",
+                },
+            )
+            assert r_put.status_code == 200
+            assert r_put.json()["mode"] == "whitelist"
+            assert r_put.json()["allowlist"] == ["01022223333", "01033334444"]
+            assert r_put.json()["block_emergency_and_paid"] is True
+            assert r_put.json()["default_persona_mode"] == "personal"
+
+            r_not_wl = await client.post(
+                "/calls/outbound",
+                json={"phone_number": "010-9999-8888", "purpose": "차단 확인"},
+            )
+            assert r_not_wl.status_code == 403
+            assert r_not_wl.json()["policy_reason"] == "not_in_allowlist"
+
+            # Status snapshot includes outbound_policy
+            r_status = await client.get("/calls/status")
+            assert r_status.status_code == 200
+            assert r_status.json()["outbound_policy"]["mode"] == "whitelist"
+
+            # 4) Two real outbound calls succeed, 3rd hits hourly limit 429
+            r_call1 = await client.post(
+                "/calls/outbound",
+                json={
+                    "phone_number": "010-2222-3333",
+                    "purpose": "개인 연락",
+                    "caller_identity": "김민수",
+                },
+            )
+            assert r_call1.status_code == 200
+            c1 = r_call1.json()
+            assert c1["persona_mode"] == "personal"
+            assert c1["caller_identity"] == "김민수"
+            await _wait_until(lambda: len(connector.sessions) == 1)
+            meta1 = connector.sessions[0].metadata
+            assert meta1["persona_mode"] == "personal"
+            assert meta1["caller_identity"] == "김민수"
+            assert meta1["personal_persona_config"]["default_intro"] == cfg.personal_persona.default_intro
+
+            # Finish call 1 before starting call 2
+            await client.post("/calls/hangup")
+            await _wait_until(lambda: gateway.active_call is None)
+
+            r_call2 = await client.post(
+                "/calls/outbound",
+                json={"phone_number": "010-3333-4444", "purpose": "두 번째 연락"},
+            )
+            assert r_call2.status_code == 200
+            await client.post("/calls/hangup")
+
+            # 3rd call exceeds max_calls_per_hour=2 -> 429
+            r_call3 = await client.post(
+                "/calls/outbound",
+                json={"phone_number": "010-2222-3333", "purpose": "상한 초과"},
+            )
+            assert r_call3.status_code == 429
+            assert r_call3.json()["policy_reason"] == "max_outbound_calls_per_hour_exceeded"
     finally:
         await gateway.stop()

@@ -29,7 +29,14 @@ from openai.types.realtime.audio_transcription import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import ServerVad
 from openai.types.realtime.realtime_reasoning import RealtimeReasoning
 
-from .config import AppConfig, PersonaConfig, load_config, load_runtime_env, normalize_phone_number
+from .config import (
+    AppConfig,
+    PersonaConfig,
+    PersonalPersonaConfig,
+    load_config,
+    load_runtime_env,
+    normalize_phone_number,
+)
 from .booking_client import BookingClient, format_availability_summary
 from .notifier import (
     CallSummaryPayload,
@@ -64,13 +71,42 @@ PREWARM_CALL_ACTIVE_TIMEOUT_SEC: float = 30.0
 SEND_SMS_RESULT_TIMEOUT_SEC: float = 6.0
 
 
-def build_system_instructions(metadata: dict[str, Any], persona: PersonaConfig) -> str:
-    """Build compact Korean system instructions from generic PersonaConfig and safety guardrails."""
+def build_system_instructions(
+    metadata: dict[str, Any],
+    persona: PersonaConfig,
+    personal_persona: PersonalPersonaConfig | None = None,
+) -> str:
+    """Build compact Korean system instructions from generic PersonaConfig / PersonalPersonaConfig and guardrails."""
     direction = str(metadata.get("direction", "inbound"))
     caller_number = str(metadata.get("caller_number", ""))
     contact_name = str(metadata.get("contact_name", ""))
     purpose = str(metadata.get("outbound_purpose", ""))
     context = str(metadata.get("outbound_context", ""))
+    persona_mode = str(metadata.get("persona_mode") or "organization")
+    caller_identity = str(metadata.get("caller_identity") or "").strip()
+
+    if persona_mode == "personal":
+        p_cfg = personal_persona or PersonalPersonaConfig()
+        target = f"{contact_name} ({caller_number})" if contact_name else (caller_number or "상대방")
+        if caller_identity:
+            intro_rule = (
+                f"첫인사에서 '{caller_identity} 측 요청으로 대신 연락드린 AI 비서'라고 자연스럽게 소개하세요."
+            )
+        else:
+            intro_rule = (
+                f"첫인사:\"{p_cfg.default_intro}\" (요청자 이름이나 특정 상호·소속을 임의로 지어내거나 언급하지 마세요.)"
+            )
+        forbidden = "·".join(p_cfg.forbidden_topics)
+        return (
+            f"{intro_rule}\n"
+            f"대상:{target}|목적:{purpose or '안내'}|참고:{context or '없음'}(임의약속 금지)\n"
+            f"[신분]AI 비서임을 분명히 밝히고 사람을 사칭하지 마세요.\n"
+            f"[어조]{p_cfg.style} 자기소개 반복·느린 발화 금지, 경쾌한 일반 전화 속도로 말하세요.\n"
+            f"[언어]한국어 답변에 영어 단어를 섞지 말고 자연스러운 한국어만 사용하세요.\n"
+            f"[문자]상대방이 요청할 때만 `send_sms_to_caller` 도구로 안내 문자를 보내세요.\n"
+            f"[금지]{forbidden} 등 민감정보 요구·안내 및 임의 결정을 금지합니다.\n"
+            f"[종료]대화가 진행 중일 때는 `end_call`을 호출하지 말고, 용건 완료 후 정중히 감사 끝인사를 마친 다음에만 `end_call`을 호출하세요."
+        )
 
     farewell = "먼저 감사 끝인사를 마친 다음에만" if direction == "outbound" else "먼저 끝인사를 마친 다음에만"
     categories = ", ".join(persona.service_categories)
@@ -136,6 +172,25 @@ def extract_intake_fields(
         meta_num = normalize_phone_number(str(metadata.get("caller_number", "") or ""))
         callback_number = meta_num or None
 
+    direction = str(metadata.get("direction", "inbound"))
+    persona_mode = str(metadata.get("persona_mode") or "organization")
+
+    time_matches = _TIME_PATTERN.findall(joined)
+    preferred_time = " ".join(dict.fromkeys(time_matches)) if time_matches else None
+
+    if persona_mode == "personal":
+        follow_up_needed = any(k in joined for k in ("전화", "연락", "회신", "콜백", "다시", "부탁"))
+        return (
+            IntakeFields(
+                caller_name=caller_name,
+                callback_number=callback_number,
+                consultation_type=None,
+                preferred_time=preferred_time,
+                inquiry_category=None,
+            ),
+            follow_up_needed,
+        )
+
     consultation_type: str | None = None
     if "방문" in joined:
         consultation_type = "visit"
@@ -143,9 +198,6 @@ def extract_intake_fields(
         consultation_type = "phone"
     elif "온라인" in joined or "홈페이지" in joined:
         consultation_type = "online"
-
-    time_matches = _TIME_PATTERN.findall(joined)
-    preferred_time = " ".join(dict.fromkeys(time_matches)) if time_matches else None
 
     inquiry_category: str | None = None
     if any(k in joined for k in ("취소", "변경", "일정 변경", "예약 취소")):
@@ -157,7 +209,6 @@ def extract_intake_fields(
     elif caller_turns:
         inquiry_category = "일반 문의"
 
-    direction = str(metadata.get("direction", "inbound"))
     follow_up_needed = False
     if direction == "inbound" and caller_turns:
         follow_up_needed = True
@@ -207,7 +258,13 @@ def generate_call_summary(
     summary = " | ".join(summary_parts)
 
     _intake, follow_up_needed = extract_intake_fields(metadata, turns)
-    if follow_up_needed:
+    persona_mode = str(metadata.get("persona_mode") or "organization")
+    if persona_mode == "personal":
+        if follow_up_needed and caller_lines:
+            followup = f"{caller_str}에게 회신 연락 필요"
+        else:
+            followup = "개인 발신 결과 확인"
+    elif follow_up_needed:
         if any(k in " ".join(caller_lines) for k in ("전화", "연락", "회신", "콜백", "다시", "부탁")):
             followup = f"{caller_str}에게 회신 연락 필요"
         else:
@@ -220,8 +277,8 @@ def generate_call_summary(
     return summary, followup
 
 
-class CallAssistant(Agent):
-    """LiveKit Voice Agent for Android inbound/outbound phone calls."""
+class PersonalCallAssistant(Agent):
+    """LiveKit Voice Agent for personal outbound phone calls without organization tools."""
 
     def __init__(
         self,
@@ -233,8 +290,6 @@ class CallAssistant(Agent):
         sms_result_timeout_sec: float = SEND_SMS_RESULT_TIMEOUT_SEC,
         prewarm_release_event: asyncio.Event | None = None,
         prewarm_closed_event: asyncio.Event | None = None,
-        booking_client: BookingClient | None = None,
-        booking_url: str = "https://example.com/booking",
     ) -> None:
         super().__init__(instructions=instructions)
         self._ctx = ctx
@@ -243,8 +298,6 @@ class CallAssistant(Agent):
         self._sms_result_timeout_sec = max(0.01, float(sms_result_timeout_sec))
         self._prewarm_release_event = prewarm_release_event
         self._prewarm_closed_event = prewarm_closed_event
-        self._booking_client = booking_client
-        self._booking_url = (booking_url or "https://example.com/booking").strip()
         self._pending_sms_results: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._sms_listener_attached = False
         self.end_requested_reason: str | None = None
@@ -338,7 +391,7 @@ class CallAssistant(Agent):
 
     @function_tool
     async def send_sms_to_caller(self, context: RunContext, message: str) -> str:
-        """상대방이 요청할 때만 현재 통화 번호로 예약 링크·주소·전화번호 안내 문자를 보냅니다."""
+        """상대방이 요청할 때만 현재 통화 번호로 안내 문자를 보냅니다."""
         clean = (message or "").strip()
         if not clean:
             return "보낼 문자 내용이 비어 있습니다."
@@ -389,6 +442,35 @@ class CallAssistant(Agent):
             return "문자를 발송했습니다."
         err = str(result.get("error") or "알 수 없는 오류").strip()
         return f"문자 발송에 실패했습니다: {err}"
+
+
+class CallAssistant(PersonalCallAssistant):
+    """LiveKit Voice Agent for Android inbound/outbound phone calls."""
+
+    def __init__(
+        self,
+        *,
+        instructions: str,
+        ctx: JobContext | None = None,
+        call_id: str = "",
+        end_call_drain_sec: float = 0.8,
+        sms_result_timeout_sec: float = SEND_SMS_RESULT_TIMEOUT_SEC,
+        prewarm_release_event: asyncio.Event | None = None,
+        prewarm_closed_event: asyncio.Event | None = None,
+        booking_client: BookingClient | None = None,
+        booking_url: str = "https://example.com/booking",
+    ) -> None:
+        super().__init__(
+            instructions=instructions,
+            ctx=ctx,
+            call_id=call_id,
+            end_call_drain_sec=end_call_drain_sec,
+            sms_result_timeout_sec=sms_result_timeout_sec,
+            prewarm_release_event=prewarm_release_event,
+            prewarm_closed_event=prewarm_closed_event,
+        )
+        self._booking_client = booking_client
+        self._booking_url = (booking_url or "https://example.com/booking").strip()
 
     @function_tool
     async def check_consultation_availability(
@@ -819,7 +901,25 @@ def _set_audio_input_enabled(session: Any, enabled: bool) -> None:
         set_fn(enabled)
 
 
-def _build_initial_greeting_instructions(direction: str, persona: PersonaConfig) -> str:
+def _build_initial_greeting_instructions(
+    direction: str,
+    persona: PersonaConfig,
+    *,
+    persona_mode: str = "organization",
+    caller_identity: str = "",
+    personal_persona: PersonalPersonaConfig | None = None,
+) -> str:
+    if persona_mode == "personal" and direction == "outbound":
+        p_cfg = personal_persona or PersonalPersonaConfig()
+        clean_identity = (caller_identity or "").strip()
+        if clean_identity:
+            return (
+                f"경쾌한 속도로 1~2문장(4~5초 이내), '{clean_identity} 측 요청으로 대신 연락드린 AI 비서' 신분과 통화 목적만 자연스럽게 말하세요."
+            )
+        return (
+            f"경쾌한 속도로 1~2문장(4~5초 이내), '{p_cfg.default_intro}'로 인사한 뒤 통화 목적만 말하세요. "
+            "요청자 이름이나 특정 상호를 임의로 지어내지 마세요."
+        )
     if direction == "outbound":
         return (
             f"경쾌한 속도로 1~2문장(4~5초 이내), '{persona.business_name} AI 비서' 신분과 통화 목적만 간결히 말하세요."
@@ -923,6 +1023,14 @@ async def call_agent_session(ctx: JobContext) -> None:
 
     persona_data = metadata.get("persona_config")
     persona = PersonaConfig.model_validate(persona_data) if isinstance(persona_data, dict) else cfg.persona
+    personal_data = metadata.get("personal_persona_config")
+    personal_persona = (
+        PersonalPersonaConfig.model_validate(personal_data)
+        if isinstance(personal_data, dict)
+        else cfg.personal_persona
+    )
+    persona_mode = str(metadata.get("persona_mode") or "organization")
+    caller_identity = str(metadata.get("caller_identity") or "").strip()
 
     call_id = str(metadata.get("call_id") or ctx.room.name or "unknown")
     expected_call_id_ref[0] = call_id
@@ -970,17 +1078,28 @@ async def call_agent_session(ctx: JobContext) -> None:
         activated=not is_prewarm,
     )
 
-    booking_client = BookingClient(cfg.booking_api)
-    instructions = build_system_instructions(metadata, persona)
-    assistant = CallAssistant(
-        instructions=instructions,
-        ctx=ctx,
-        call_id=call_id,
-        prewarm_release_event=prewarm_release_event,
-        prewarm_closed_event=prewarm_closed_event,
-        booking_client=booking_client,
-        booking_url=persona.booking_url,
-    )
+    instructions = build_system_instructions(metadata, persona, personal_persona=personal_persona)
+    booking_client: BookingClient | None = None
+    assistant: PersonalCallAssistant
+    if persona_mode == "personal":
+        assistant = PersonalCallAssistant(
+            instructions=instructions,
+            ctx=ctx,
+            call_id=call_id,
+            prewarm_release_event=prewarm_release_event,
+            prewarm_closed_event=prewarm_closed_event,
+        )
+    else:
+        booking_client = BookingClient(cfg.booking_api)
+        assistant = CallAssistant(
+            instructions=instructions,
+            ctx=ctx,
+            call_id=call_id,
+            prewarm_release_event=prewarm_release_event,
+            prewarm_closed_event=prewarm_closed_event,
+            booking_client=booking_client,
+            booking_url=persona.booking_url,
+        )
     proc = getattr(ctx, "proc", None)
     userdata = getattr(proc, "userdata", None) if proc is not None else None
     preloaded_vad = userdata.get("vad") if isinstance(userdata, dict) else None
@@ -1016,10 +1135,12 @@ async def call_agent_session(ctx: JobContext) -> None:
         lifecycle.on_session_close(ev)
 
     async def _close_booking_client(_reason: Any = None) -> None:
-        await booking_client.aclose()
+        if booking_client is not None:
+            await booking_client.aclose()
 
     ctx.add_shutdown_callback(lifecycle.finalize)
-    ctx.add_shutdown_callback(_close_booking_client)
+    if booking_client is not None:
+        ctx.add_shutdown_callback(_close_booking_client)
 
     # Hold input audio detached during prewarm AND initial greeting so ringing silence/clicks
     # or early "여보세요?" cannot trigger OpenAI ServerVAD cancellation before greeting finishes.
@@ -1034,7 +1155,13 @@ async def call_agent_session(ctx: JobContext) -> None:
     if cfg.voice_pipeline.mode == "pipeline":
         reply_kwargs["allow_interruptions"] = False
 
-    greeting_instructions = _build_initial_greeting_instructions(direction, persona)
+    greeting_instructions = _build_initial_greeting_instructions(
+        direction,
+        persona,
+        persona_mode=persona_mode,
+        caller_identity=caller_identity,
+        personal_persona=personal_persona,
+    )
     reply_awaitable: Any = None
     if is_prewarm and cfg.voice_pipeline.mode == "realtime" and not prewarm_closed_event.is_set():
         reply_awaitable = session.generate_reply(

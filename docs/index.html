@@ -168,7 +168,7 @@
     <div data-locale="ko">
       <div class="shell hero">
         <div>
-          <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
+          <p class="eyebrow">Android Call Agent · v1.1 · MIT</p>
           <h1>SIP 회선 없이<br>Wi-Fi 삼성 폰으로<br>AI 전화·문자 수발신.</h1>
           <p class="lead">한국에서는 사업자 계약 없이 SIP 트렁크를 발급받기 어렵습니다. PC·Linux·Proxmox LXC 서버에 AI 에이전트를 띄우고, 같은 Wi-Fi의 루팅된 삼성 폰(단일 또는 멀티 폰)을 무선 연결해 실제 <code>010</code> 번호로 전화를 걸고·받고·문자(SMS/LMS/RCS)까지 응대합니다. 상시 운영에 USB 케이블은 필요 없습니다.</p>
           <div class="actions">
@@ -176,10 +176,10 @@
             <a class="button" href="guide.html">설치·운영 가이드 ↗</a>
             <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
           </div>
-          <p class="hero-note">v1.0 스타터 · 삼성 Android 12~14 + Magisk root · Galaxy Z Flip 4 실기기 검증</p>
+          <p class="hero-note">v1.1 · 삼성 Android 12~14 + Magisk root · Streamable HTTP MCP + 개인/기관 발신 프로필</p>
         </div>
         <figure class="preview" aria-label="런타임 브리지 및 안전 정책 요약">
-          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.0 Starter</span></div>
+          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.1 Release</span></div>
           <div class="preview-body">
             <span class="preview-label">SYSTEM SUMMARY · GALAXY Z FLIP 4 VERIFIED</span>
             <h2>전화·문자·에코 제어까지<br>단일 Python + Android 브리지로.</h2>
@@ -240,8 +240,8 @@
           </div>
           <div class="step">
             <span class="number">03 / PERSONA &amp; MCP</span>
-            <h3>단일 Persona 설정 + MCP 11종</h3>
-            <p><code>config.yaml</code>의 <code>persona</code> 항목이 음성 에이전트와 <code>SmsResponder</code>에 동시에 적용됩니다. 로컬 <code>stdio</code> MCP 서버로 발신·종료·문자·정책 조회/변경을 바로 제어합니다.</p>
+            <h3>이중 발신 프로필 + MCP 13종</h3>
+            <p><code>persona</code>(<code>organization</code>)와 <code>personal_persona</code>(<code>personal</code>)를 분리하고, 로컬 <code>stdio</code> 및 원격 Streamable HTTP(<code>/mcp</code>, <code>:18781</code>)로 <code>dry_run</code>·발신/수신/문자 정책 13종을 제어합니다.</p>
           </div>
         </div>
       </div></section>
@@ -377,32 +377,29 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
 
       <section class="section" id="mcp"><div class="shell split">
         <div>
-          <p class="kicker">음성 파이프라인 &amp; MCP</p>
-          <h2>Realtime · Pipeline 음성과 11종 stdio MCP 도구.</h2>
+          <p class="kicker">음성 파이프라인 &amp; MCP · v1.1</p>
+          <h2>Realtime · Pipeline 음성과 13종 stdio · Streamable HTTP MCP.</h2>
           <p><code>voice_pipeline.mode</code>에서 저지연 <code>realtime</code>(<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code>, LiveKit Inference) 또는 모듈형 <code>pipeline</code>(<code>deepgram/nova-3</code> / <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD)을 선택할 수 있습니다.</p>
-          <p>통화 중 AI 워커는 <code>end_call</code>, <code>send_sms_to_caller</code>, <code>check_consultation_availability</code> 도구를 실행하며, 바지인 감지 시 <code>flush_uplink</code>로 즉시 응대 음성을 비웁니다.</p>
-          <div class="notice"><strong>후속 업데이트 안내:</strong> <code>v1.0</code> 스타터는 <code>flip4-call-agent mcp</code> 기반 로컬 <code>stdio</code> MCP 도구 11종을 제공합니다. 확장 원격/허브 MCP 연동은 다음 릴리스로 준비 중입니다.</div>
+          <p>발신 통화는 <code>organization</code>(<code>CallAssistant</code>)과 <code>personal</code>(<code>PersonalCallAssistant</code>) 프로필로 분리되며 MCP <code>make_call</code> 기본값은 <code>personal</code>(<code>caller_identity</code> 미지정 시 기관 정보 비노출)과 <code>dry_run</code> 사전 검증을 지원합니다. 원격 <code>streamable-http</code> 서버(<code>/mcp</code>, <code>:18781</code>)는 <code>Bearer</code> 인증(비-루프백 시 필수 fail-fast), <code>GET /healthz</code>, <code>allowed_hosts</code> DNS 리바인딩 방어, <code>deploy/flip4-mcp.service</code> · <code>deploy/caddy-mcp.example.caddy</code> · Cloudflare Tunnel을 지원합니다.</p>
         </div>
         <div>
           <div class="facts">
             <div class="fact">
               <strong>통화 제어 · 조회 (5종)</strong>
-              <p><code>make_call</code>, <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
+              <p><code>make_call</code>(<code>persona_mode="personal"|"organization"</code>, <code>caller_identity</code>, <code>dry_run</code>), <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
             </div>
             <div class="fact">
-              <strong>수신 · 문자 제어 (6종)</strong>
-              <p><code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
+              <strong>발신·수신·문자 제어 (8종)</strong>
+              <p><code>get_outbound_policy</code>, <code>set_outbound_policy</code>, <code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
             </div>
           </div>
-          <pre class="code-solo"><code>{
-  "mcpServers": {
-    "android-call-agent": {
-      "command": "uv",
-      "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"]
-    }
-  }
-}</code></pre>
-          <p class="detail">Claude Code(<code>.mcp.json</code>) 또는 Claude Desktop에 등록하면 <code>src/flip4_call_agent/mcp_server.py</code>의 11종 도구를 바로 호출할 수 있습니다.</p>
+          <pre class="code-solo"><code># 1) 로컬 stdio (.mcp.json)
+{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"] }
+
+# 2) 원격 Streamable HTTP (/mcp, :18781 — Caddy/Cloudflare Tunnel 뒤)
+MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
+  uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
+          <p class="detail"><code>src/flip4_call_agent/mcp_server.py</code>가 노출하는 13종 도구를 로컬 <code>stdio</code> 또는 HTTPS Streamable HTTP 허브에서 안전하게 호출합니다.</p>
         </div>
       </div></section>
 
@@ -415,8 +412,8 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
         <div>
           <div class="facts">
             <div class="fact">
-              <strong>수신 기본값 <code>disabled</code></strong>
-              <p><code>config.example.yaml</code>과 <code>deploy/config.lxc.example.yaml</code>의 <code>inbound.mode</code>, <code>sms.inbound_reply_mode</code>는 모두 <code>disabled</code>입니다. <code>whitelist</code> 검증 후 전환하세요.</p>
+              <strong>수·발신 기본값 <code>disabled</code> · 긴급/<code>060</code> 하드 차단</strong>
+              <p><code>inbound.mode</code>, <code>outbound.mode</code>, <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 긴급(<code>112</code>·<code>119</code>·<code>911</code>·<code>110</code>·<code>1339</code>), <code>060</code> 유료, 8자리 미만 단축번호는 항상 차단되며 <code>max_calls_per_hour: 10</code>과 <code>dry_run</code>으로 보호됩니다.</p>
             </div>
             <div class="fact">
               <strong>삼성 <code>***********</code> 마스킹 보존</strong>
@@ -444,15 +441,15 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
 
       <section class="section"><div class="shell status">
         <p class="kicker">릴리스 상태</p>
-        <h2>v1.0 Starter · MIT License.</h2>
-        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB 케이블 없이 동작하는 24시간 Wi-Fi LAN 브리지(선택: USB ADB loopback), Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), 로컬 11종 <code>stdio</code> MCP 도구를 포함하며, 확장 원격 MCP 허브는 후속 업데이트로 제공될 예정입니다.</p>
+        <h2>v1.1 · MIT License.</h2>
+        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB 케이블 없이 동작하는 24시간 Wi-Fi LAN 브리지(선택: USB ADB loopback), Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), <code>personal</code>/<code>organization</code> 발신 프로필과 발신 안전 가드레일(<code>dry_run</code>·긴급/<code>060</code> 하드 차단), 로컬 <code>stdio</code> + 원격 Streamable HTTP(<code>/mcp</code>) 13종 MCP 도구를 모두 포함합니다.</p>
       </div></section>
     </div>
 
     <div data-locale="en" hidden>
       <div class="shell hero">
         <div>
-          <p class="eyebrow">Android Call Agent · v1.0 Starter · MIT</p>
+          <p class="eyebrow">Android Call Agent · v1.1 · MIT</p>
           <h1>Real Korean AI calls &amp; SMS<br>over Wi-Fi Samsung phones.</h1>
           <p class="lead">In South Korea, telecom SIP trunks are effectively restricted to business contracts. Run the AI brain on your PC, Linux, or Proxmox LXC server and link one or more SIM-enabled rooted Samsung phones over Wi-Fi—with no USB cable—to place and answer real <code>010</code> calls and SMS/LMS/RCS messages.</p>
           <div class="actions">
@@ -460,10 +457,10 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
             <a class="button" href="guide.en.html">Setup &amp; Ops Guide ↗</a>
             <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
           </div>
-          <p class="hero-note">v1.0 Starter · Samsung Android 12–14 + Magisk root · Verified on Galaxy Z Flip 4</p>
+          <p class="hero-note">v1.1 · Samsung Android 12–14 + Magisk root · Streamable HTTP MCP + Dual Outbound Personas</p>
         </div>
         <figure class="preview" aria-label="Runtime bridge and safety policy summary">
-          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.0 Starter</span></div>
+          <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.1 Release</span></div>
           <div class="preview-body">
             <span class="preview-label">SYSTEM SUMMARY · GALAXY Z FLIP 4 VERIFIED</span>
             <h2>Telephony audio, Korean SMS/LMS/RCS,<br>and AEC3 in one starter stack.</h2>
@@ -524,8 +521,8 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
           </div>
           <div class="step">
             <span class="number">03 / PERSONA &amp; MCP</span>
-            <h3>Shared Persona + 11 MCP Tools</h3>
-            <p>Editing <code>persona</code> in <code>config.yaml</code> updates both the voice agent and <code>SmsResponder</code>. A local <code>stdio</code> MCP server exposes 11 tools for calls, SMS, and policies.</p>
+            <h3>Dual Personas + 13 MCP Tools</h3>
+            <p>Separates <code>persona</code> (<code>organization</code>) and <code>personal_persona</code> (<code>personal</code>), and exposes 13 tools for calls, <code>dry_run</code>, outbound/inbound/SMS policies over local <code>stdio</code> or remote Streamable HTTP (<code>/mcp</code>, <code>:18781</code>).</p>
           </div>
         </div>
       </div></section>
@@ -661,32 +658,29 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
 
       <section class="section" id="mcp-en"><div class="shell split">
         <div>
-          <p class="kicker">MCP &amp; Voice Pipeline</p>
-          <h2>Realtime or Pipeline voice plus 11 stdio MCP tools.</h2>
+          <p class="kicker">MCP &amp; Voice Pipeline · v1.1</p>
+          <h2>Realtime or Pipeline voice plus 13 stdio &amp; Streamable HTTP MCP tools.</h2>
           <p>Choose between low-latency <code>realtime</code> (<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> via LiveKit Inference) or modular <code>pipeline</code> (<code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD) in <code>config.yaml</code>.</p>
-          <p>During calls, the worker provides <code>end_call</code>, <code>send_sms_to_caller</code>, and <code>check_consultation_availability</code>, and clears queued uplink audio via <code>flush_uplink</code> on barge-in.</p>
-          <div class="notice"><strong>Next release roadmap:</strong> This <code>v1.0</code> starter ships 11 local <code>stdio</code> MCP tools via <code>flip4-call-agent mcp</code>. Extended remote/hub MCP integration is being prepared for a follow-up update.</div>
+          <p>Outbound calls split into <code>organization</code> (<code>CallAssistant</code>) and <code>personal</code> (<code>PersonalCallAssistant</code>), with MCP <code>make_call</code> defaulting to <code>personal</code> (hiding org identity unless <code>caller_identity</code> is set) and supporting <code>dry_run</code> preflight checks. Remote <code>streamable-http</code> (<code>/mcp</code>, <code>:18781</code>) ships with fail-fast <code>Bearer</code> auth on non-loopback binds, <code>GET /healthz</code>, <code>allowed_hosts</code> DNS rebinding protection, <code>deploy/flip4-mcp.service</code>, <code>deploy/caddy-mcp.example.caddy</code>, and Cloudflare Tunnel support.</p>
         </div>
         <div>
           <div class="facts">
             <div class="fact">
               <strong>Call control &amp; history (5)</strong>
-              <p><code>make_call</code>, <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
+              <p><code>make_call</code> (<code>persona_mode="personal"|"organization"</code>, <code>caller_identity</code>, <code>dry_run</code>), <code>hangup_call</code>, <code>get_call_status</code>, <code>list_recent_calls</code>, <code>get_call_detail</code></p>
             </div>
             <div class="fact">
-              <strong>Policy &amp; SMS control (6)</strong>
-              <p><code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
+              <strong>Outbound, inbound &amp; SMS policy (8)</strong>
+              <p><code>get_outbound_policy</code>, <code>set_outbound_policy</code>, <code>get_inbound_policy</code>, <code>set_inbound_policy</code>, <code>send_sms</code>, <code>list_sms</code>, <code>get_sms_policy</code>, <code>set_sms_policy</code></p>
             </div>
           </div>
-          <pre class="code-solo"><code>{
-  "mcpServers": {
-    "android-call-agent": {
-      "command": "uv",
-      "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"]
-    }
-  }
-}</code></pre>
-          <p class="detail">Add this block to <code>.mcp.json</code> or Claude Desktop to invoke all 11 tools implemented in <code>src/flip4_call_agent/mcp_server.py</code>.</p>
+          <pre class="code-solo"><code># 1) Local stdio (.mcp.json)
+{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"] }
+
+# 2) Remote Streamable HTTP (/mcp, :18781 behind Caddy or Cloudflare Tunnel)
+MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
+  uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
+          <p class="detail">Invoke all 13 tools in <code>src/flip4_call_agent/mcp_server.py</code> via local <code>stdio</code> or authenticated HTTPS Streamable HTTP hubs.</p>
         </div>
       </div></section>
 
@@ -699,8 +693,8 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
         <div>
           <div class="facts">
             <div class="fact">
-              <strong>Safe <code>disabled</code> defaults</strong>
-              <p>Both <code>inbound.mode</code> and <code>sms.inbound_reply_mode</code> default to <code>disabled</code> in <code>config.example.yaml</code> and <code>deploy/config.lxc.example.yaml</code>. Test with <code>whitelist</code> first.</p>
+              <strong>Safe <code>disabled</code> defaults &amp; emergency/<code>060</code> blocks</strong>
+              <p><code>inbound.mode</code>, <code>outbound.mode</code>, and <code>sms.inbound_reply_mode</code> all default to <code>disabled</code>. Emergency numbers (<code>112</code>, <code>119</code>, <code>911</code>, <code>110</code>, <code>1339</code>), paid <code>060</code> numbers, and &lt;8-digit shortcodes are hard-blocked alongside <code>max_calls_per_hour: 10</code> and <code>dry_run</code>.</p>
             </div>
             <div class="fact">
               <strong>Samsung <code>***********</code> preservation</strong>
@@ -728,8 +722,8 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
 
       <section class="section"><div class="shell status">
         <p class="kicker">Release Status</p>
-        <h2>v1.0 Starter · MIT License.</h2>
-        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Includes cable-free 24/7 Wi-Fi LAN bridge operation (with optional USB ADB loopback), Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), and 11 local <code>stdio</code> MCP tools; extended remote MCP hub integration is planned for a follow-up release.</p>
+        <h2>v1.1 · MIT License.</h2>
+        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Ships cable-free 24/7 Wi-Fi LAN operation (with optional USB ADB loopback), Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), dual <code>personal</code>/<code>organization</code> outbound personas with safety guardrails (<code>dry_run</code> and emergency/<code>060</code> hard blocks), and 13 MCP tools across both local <code>stdio</code> and remote Streamable HTTP (<code>/mcp</code>).</p>
       </div></section>
     </div>
   </main>

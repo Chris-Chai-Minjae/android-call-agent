@@ -8,6 +8,9 @@ from flip4_call_agent.config import (
     BridgeConfig,
     GatewayConfig,
     InboundConfig,
+    McpConfig,
+    OutboundConfig,
+    PersonalPersonaConfig,
     RealtimeConfig,
     STTConfig,
     TurnDetectionConfig,
@@ -15,6 +18,7 @@ from flip4_call_agent.config import (
     VoicePipelineConfig,
     load_config,
     normalize_phone_number,
+    should_allow_outbound,
     should_answer_inbound,
 )
 
@@ -283,3 +287,75 @@ def test_should_answer_inbound_modes_and_blocklist():
     allow_all = InboundConfig(mode="all", blocklist=["01099990000"])
     assert should_answer_inbound(allow_all, "01022223333", "누군가") == (True, "all_allowed")
     assert should_answer_inbound(allow_all, "01099990000", None) == (False, "blocklisted")
+
+
+def test_outbound_personal_and_mcp_defaults_and_examples():
+    cfg = AppConfig()
+    assert cfg.outbound.mode == "disabled"
+    assert cfg.outbound.max_calls_per_hour == 10
+    assert cfg.outbound.max_call_duration_sec == 300
+    assert cfg.outbound.block_emergency_and_paid is True
+    assert cfg.outbound.default_persona_mode == "organization"
+    assert cfg.personal_persona.default_intro == "안녕하세요, 요청받아 대신 연락드린 AI 비서입니다."
+    assert len(cfg.personal_persona.forbidden_topics) == 5
+    assert cfg.mcp.host == "127.0.0.1"
+    assert cfg.mcp.port == 18781
+    assert cfg.mcp.path == "/mcp"
+    assert cfg.mcp.auth_token == ""
+    assert cfg.mcp.stateless_http is True
+    assert cfg.mcp.json_response is True
+    assert cfg.mcp.allowed_hosts == ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+
+    for yaml_path in (Path("config.example.yaml"), Path("deploy/config.lxc.example.yaml")):
+        ex = load_config(yaml_path, load_env=False)
+        assert ex.outbound == OutboundConfig()
+        assert ex.personal_persona == PersonalPersonaConfig()
+        assert ex.mcp == McpConfig()
+
+
+def test_should_allow_outbound_safety_rules():
+    policy = OutboundConfig(mode="all")
+    for emergency in ("112", "119", "911", "110", "1339"):
+        assert should_allow_outbound(policy, emergency) == (False, "emergency_number_blocked")
+
+    # Even if whitelisted, emergency/paid/shortcode blocks take precedence
+    wl_with_emergency = OutboundConfig(mode="whitelist", allowlist=["112", "0607001234", "1234", "01012345678"])
+    assert should_allow_outbound(wl_with_emergency, "112") == (False, "emergency_number_blocked")
+    assert should_allow_outbound(wl_with_emergency, "060-700-1234") == (False, "paid_number_blocked")
+    assert should_allow_outbound(wl_with_emergency, "1234") == (False, "shortcode_blocked")
+    assert should_allow_outbound(wl_with_emergency, "010-1234-5678") == (True, "whitelisted")
+    assert should_allow_outbound(wl_with_emergency, "010-9999-8888") == (False, "not_in_allowlist")
+
+    assert should_allow_outbound(policy, "0607001234") == (False, "paid_number_blocked")
+    assert should_allow_outbound(policy, "1234") == (False, "shortcode_blocked")
+    assert should_allow_outbound(policy, "1588-1234") == (True, "all_allowed")
+    assert should_allow_outbound(policy, "15881234") == (True, "all_allowed")
+    assert should_allow_outbound(policy, "+82 10-1234-5678") == (True, "all_allowed")
+    assert should_allow_outbound(policy, "") == (False, "missing_number")
+    assert should_allow_outbound(policy, "   ") == (False, "missing_number")
+    assert should_allow_outbound(policy, "abc") == (False, "invalid_number")
+    assert should_allow_outbound(policy, "010-abc-1234") == (False, "invalid_number")
+
+    disabled = OutboundConfig(mode="disabled")
+    assert should_allow_outbound(disabled, "01012345678") == (False, "outbound_disabled")
+
+    blocked = OutboundConfig(mode="all", blocklist=["010-9999-0000"])
+    assert should_allow_outbound(blocked, "+82 10-9999-0000") == (False, "blocklisted")
+
+
+def test_load_config_gateway_and_mcp_env_overrides(tmp_path: Path, monkeypatch):
+    cfg_file = tmp_path / "cfg.yaml"
+    cfg_file.write_text("gateway:\n  auth_token: yaml-token\nmcp:\n  port: 19000\n", encoding="utf-8")
+
+    monkeypatch.setenv("GATEWAY_AUTH_TOKEN", "env-gateway-token")
+    monkeypatch.setenv("MCP_AUTH_TOKEN", "env-mcp-token")
+    monkeypatch.setenv("MCP_HOST", "0.0.0.0")
+    monkeypatch.setenv("MCP_PORT", "28781")
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "call.example.com, call.example.com:*, localhost:*")
+
+    cfg = load_config(cfg_file, load_env=False)
+    assert cfg.gateway.auth_token == "env-gateway-token"
+    assert cfg.mcp.auth_token == "env-mcp-token"
+    assert cfg.mcp.host == "0.0.0.0"
+    assert cfg.mcp.port == 28781
+    assert cfg.mcp.allowed_hosts == ["call.example.com", "call.example.com:*", "localhost:*"]

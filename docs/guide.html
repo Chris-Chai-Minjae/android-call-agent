@@ -160,7 +160,7 @@
     </nav>
   </div>
 
-  <div class="kicker">Android Call Agent · v1.0 Starter · 설치·운영 가이드</div>
+  <div class="kicker">Android Call Agent · v1.1 · 설치·운영 가이드</div>
   <h1>루팅된 삼성 폰과 LiveKit으로<br>한국어 AI 전화·문자 시스템 구축하기</h1>
   <p class="sub">별도 VoIP SIP 트렁크나 상시 USB 케이블 없이 실제 유심이 꽂힌 삼성 Android(12~14, Magisk) 기기를 Wi-Fi 무선 브리지로 쓰고, 5분 무선 빠른 시작부터 24시간 LXC 운영·업종별 <code>persona</code>·외부 예약 API·FAQ까지 순서대로 안내합니다.</p>
 
@@ -208,7 +208,7 @@ uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
   </div>
   <figure class="svg">
     <img src="assets/architecture.svg" width="1120" height="264" alt="발신자, 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server 4단계 흐름도">
-    <figcaption>발신자(VoLTE · SMS/LMS/RCS) ↔ 삼성 Android 브리지(:18765/:18766) ↔ Python CallGateway(127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio MCP 서버.</figcaption>
+    <figcaption>발신자(VoLTE · SMS/LMS/RCS) ↔ 삼성 Android 브리지(:18765/:18766) ↔ Python CallGateway(127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP 서버(:18781/mcp, 13종 도구).</figcaption>
   </figure>
   <div class="table-wrap">
     <table>
@@ -239,6 +239,12 @@ uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
           <td>HTTP (기본 <code>127.0.0.1</code>)</td>
           <td>CLI / MCP → Gateway</td>
           <td>로컬 제어 API (<code>/health</code>, <code>/calls/*</code>, <code>/sms/*</code>, <code>/policy/*</code>)</td>
+        </tr>
+        <tr>
+          <td><code>18781</code></td>
+          <td>Streamable HTTP (<code>/mcp</code>, <code>/healthz</code>)</td>
+          <td>원격 MCP → MCP 서버</td>
+          <td>원격 AI 에이전트 허브 (<code>Bearer</code> 인증 + <code>allowed_hosts</code> 검증, Caddy / Cloudflare Tunnel 앞단 권장)</td>
         </tr>
       </tbody>
     </table>
@@ -275,7 +281,7 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <div class="danger">
     <div class="label">첫 테스트 필수 규칙</div>
     <div class="name">처음부터 <code>mode: all</code>을 켜지 마세요</div>
-    <p><code>config.example.yaml</code>의 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 무선 기본 구성을 위해 <code>bridge.host</code>에 단말 Wi-Fi IP를 넣고 <code>bridge.auto_adb_forward: false</code>를 유지한 뒤, 첫 테스트 때는 <code>whitelist</code>에 본인 테스트 번호 1개만 등록해 검증하세요.</p>
+    <p><code>config.example.yaml</code>과 <code>deploy/config.lxc.example.yaml</code>의 <code>inbound.mode</code>, <code>outbound.mode</code>, <code>sms.inbound_reply_mode</code> 기본값은 모두 <code>disabled</code>입니다. 무선 기본 구성을 위해 <code>bridge.host</code>에 단말 Wi-Fi IP를 넣고 <code>bridge.auto_adb_forward: false</code>를 유지한 뒤, 첫 테스트 때는 <code>whitelist</code>에 본인 테스트 번호 1개만 등록해 검증하세요.</p>
   </div>
   <div class="codecard">
     <div class="cc-head">빌드 · 무선 배포 · 실행 명령어 (USB 불필요)</div>
@@ -314,6 +320,14 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
     <div class="label">음성 파이프라인 선택</div>
     <span class="word"><code>voice_pipeline.mode</code>: <code>realtime</code> vs <code>pipeline</code></span>
     <div class="meaning"><strong>realtime (기본값):</strong> <code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> (<code>ko</code>) 단일 모델로 저지연 처리.<br><strong>pipeline:</strong> <code>deepgram/nova-3</code> 또는 <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD 조합.</div>
+  </div>
+  <div class="card-block">
+    <div class="case-label">v1.1 발신 프로필 &amp; 안전 가드레일</div>
+    <h3>이중 발신 프로필 (<code>organization</code> vs <code>personal</code>) · <code>dry_run</code> · 하드 차단</h3>
+    <ul>
+      <li><strong>프로필 분리:</strong> <code>outbound.default_persona_mode</code>는 <code>organization</code>(<code>CallAssistant</code>)이지만 MCP <code>make_call</code> 기본값은 <code>persona_mode="personal"</code>(<code>PersonalCallAssistant</code>)입니다. <code>personal</code> 모드에서는 <code>personal_persona</code>만 사용하고 기관 정보와 <code>check_consultation_availability</code> 도구를 제외하며, <code>caller_identity</code>를 명시할 때만 발신자 호칭을 포함합니다.</li>
+      <li><strong>안전 가드레일 &amp; <code>dry_run</code>:</strong> <code>should_allow_outbound</code>는 허용 목록 여부와 무관하게 긴급번호(<code>112</code>, <code>119</code>, <code>911</code>, <code>110</code>, <code>1339</code>), 유료번호(<code>060</code>), 8자리 미만 단축번호(<code>1588-XXXX</code> 8자리는 허용)를 하드 차단하며 <code>PUT /policy/outbound</code>로 끌 수 없습니다. <code>max_calls_per_hour: 10</code>(초과 시 <code>429</code>)과 <code>dry_run=True</code> 사전 검증을 기본 제공합니다.</li>
+    </ul>
   </div>
 
   <h2 id="c5"><span class="num">5</span>한국 통신사 SMS/LMS/RCS 내부 구조</h2>
@@ -372,9 +386,11 @@ cd /opt/flip4-call-agent &amp;&amp; sudo -u flip4 uv sync --no-dev
 sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
 # /etc/flip4-call-agent/config.yaml 에서 bridge.host="192.168.0.100", auto_adb_forward: false 유지
 # /etc/flip4-call-agent/livekit.env (LIVEKIT_*) 및 /etc/flip4-call-agent/env (BRIDGE_AUTH_TOKEN) 작성 (chmod 600)
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
-sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
-    <div class="cb-foot">HTTP/WS는 <code>Authorization: Bearer &lt;token&gt;</code>, TCP 오디오 소켓은 첫 프레임 <code>CTRL_AUTH (0x08)</code>로 인증합니다.</div>
+sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service deploy/flip4-mcp.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service
+# 원격 Streamable HTTP MCP(/mcp, :18781) 사용 시 함께 기동 + Caddy(deploy/caddy-mcp.example.caddy) 또는 Cloudflare Tunnel 연동:
+# sudo systemctl enable --now flip4-mcp.service</code></pre>
+    <div class="cb-foot">브리지 HTTP/WS는 <code>Authorization: Bearer &lt;token&gt;</code>, TCP 오디오는 <code>CTRL_AUTH (0x08)</code>로 인증하며, 원격 MCP는 <code>MCP_AUTH_TOKEN</code> + <code>MCP_ALLOWED_HOSTS</code> 검증을 강제합니다.</div>
   </div>
 
   <h2 id="c7"><span class="num">7</span>선택형 <code>booking_api</code> 및 <code>admin_webhook</code> v1.0 계약</h2>
@@ -472,7 +488,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
   </div>
 
   <div class="meta">
-    <span>Android Call Agent v1.0 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub 저장소</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">원본 MANUAL.md</a></span>
+    <span>Android Call Agent v1.1 · MIT License · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub 저장소</a> · <a href="https://github.com/Chris-Chai-Minjae/android-call-agent/blob/main/MANUAL.md">원본 MANUAL.md</a></span>
     <span><a href="index.html">랜딩 페이지로 돌아가기</a></span>
   </div>
 </div>

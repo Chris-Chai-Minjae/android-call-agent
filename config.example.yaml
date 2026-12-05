@@ -12,6 +12,18 @@ inbound:
   ring_delay_sec: 3
   max_call_duration_sec: 300
 
+outbound:
+  # 안전 기본값: 실테스트 전까지 disabled 유지; 초기 검증은 whitelist, 운영은 all 권장
+  # Options: disabled | whitelist | all
+  mode: disabled
+  allowlist: []
+  blocklist: []
+  max_calls_per_hour: 10
+  max_call_duration_sec: 300
+  block_emergency_and_paid: true
+  # 발신 페르소나 기본값 (MCP make_call 기본 인자는 personal, 미지정 HTTP 발신 기본값): organization | personal
+  default_persona_mode: organization
+
 sms:
   enabled: true
   # 안전 기본값: 실테스트 전까지 disabled 유지 (disabled | whitelist | non_contacts | all)
@@ -74,6 +86,16 @@ persona:
     - "상세 집 주소 및 실시간 위치"
     - "금전 송금·결제·계약 승인"
     - "불필요한 민감 개인정보 요구"
+
+personal_persona:
+  default_intro: "안녕하세요, 요청받아 대신 연락드린 AI 비서입니다."
+  style: "자연스럽고 정중한 한국어 존댓말을 사용합니다. 전화 통화 호흡에 맞게 한 번에 1~2문장으로 짧고 명확하게 말합니다."
+  forbidden_topics:
+    - "주민등록번호"
+    - "계좌번호 및 비밀번호"
+    - "신용카드 번호 및 CVC"
+    - "인증번호(OTP) 및 보안카드"
+    - "임의 결제·송금·계약 확정"
 
 booking_api:
   enabled: false
@@ -150,6 +172,19 @@ gateway:
   aec_stream_delay_ms: 80
   aec_noise_suppression: false
   aec_high_pass_filter: true
+
+mcp:
+  host: 127.0.0.1
+  port: 18781
+  path: /mcp
+  # 127.0.0.1 외 바인딩 시 .env에 MCP_AUTH_TOKEN 설정 필수
+  auth_token: ""
+  allowed_hosts:
+    - "127.0.0.1:*"
+    - "localhost:*"
+    - "[::1]:*"
+  stateless_http: true
+  json_response: true
 
 notifier:
   local_log: true

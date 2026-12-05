@@ -10,6 +10,17 @@ inbound:
   ring_delay_sec: 3
   max_call_duration_sec: 300
 
+outbound:
+  # Safe default until pre-launch verification is complete (disabled | whitelist | all)
+  mode: disabled
+  allowlist: []
+  blocklist: []
+  max_calls_per_hour: 10
+  max_call_duration_sec: 300
+  block_emergency_and_paid: true
+  # Default outbound persona when caller does not override: organization | personal
+  default_persona_mode: organization
+
 sms:
   enabled: true
   # Safe default until pre-launch verification is complete (disabled | whitelist | non_contacts | all)
@@ -71,6 +82,16 @@ persona:
     - "상세 집 주소 및 실시간 위치"
     - "금전 송금·결제·계약 승인"
     - "불필요한 민감 개인정보 요구"
+
+personal_persona:
+  default_intro: "안녕하세요, 요청받아 대신 연락드린 AI 비서입니다."
+  style: "자연스럽고 정중한 한국어 존댓말을 사용합니다. 전화 통화 호흡에 맞게 한 번에 1~2문장으로 짧고 명확하게 말합니다."
+  forbidden_topics:
+    - "주민등록번호"
+    - "계좌번호 및 비밀번호"
+    - "신용카드 번호 및 CVC"
+    - "인증번호(OTP) 및 보안카드"
+    - "임의 결제·송금·계약 확정"
 
 booking_api:
   enabled: false
@@ -150,6 +171,20 @@ gateway:
   aec_stream_delay_ms: 80
   aec_noise_suppression: false
   aec_high_pass_filter: true
+
+mcp:
+  # Listen on 0.0.0.0 when accessed from reverse proxy / LAN; require MCP_AUTH_TOKEN in /etc/flip4-call-agent/env
+  host: 127.0.0.1
+  port: 18781
+  path: /mcp
+  auth_token: ""
+  # Add reverse-proxy public hostnames (e.g., "call.example.com", "call.example.com:*") via config or MCP_ALLOWED_HOSTS
+  allowed_hosts:
+    - "127.0.0.1:*"
+    - "localhost:*"
+    - "[::1]:*"
+  stateless_http: true
+  json_response: true
 
 notifier:
   local_log: true

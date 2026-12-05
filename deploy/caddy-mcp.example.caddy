@@ -1,0 +1,29 @@
+# Example Caddy reverse proxy config for remote Streamable HTTP MCP (/mcp)
+# Exposes only /mcp externally, forwards the Host header for MCP DNS rebinding checks,
+# masks Bearer Authorization headers in access logs, and blocks / and /healthz with 404.
+
+call.example.com {
+    log {
+        output file /var/log/caddy/android-call-agent-mcp.log
+        format filter {
+            wrap json
+            fields {
+                request>headers>Authorization delete
+            }
+        }
+    }
+
+    handle /mcp {
+        reverse_proxy 127.0.0.1:18781 {
+            header_up Host {host}
+        }
+    }
+
+    handle /healthz {
+        respond "Not Found" 404
+    }
+
+    handle {
+        respond "Not Found" 404
+    }
+}

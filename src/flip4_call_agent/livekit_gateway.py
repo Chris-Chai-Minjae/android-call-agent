@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import hmac
 import inspect
 import json
 import logging
@@ -23,9 +24,12 @@ from .audio_utils import BYTES_PER_MONO_FRAME, PcmFramer, SAMPLE_RATE, WebRtcEch
 from .config import (
     AppConfig,
     InboundConfig,
+    OutboundConfig,
+    PersonaMode,
     SmsConfig,
     load_runtime_env,
     normalize_phone_number,
+    should_allow_outbound,
     should_answer_inbound,
     should_reply_inbound_sms,
 )
@@ -42,6 +46,13 @@ from .sms_responder import SmsResponder
 from .store import CallRecord, CallStore, SmsRecord, utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+
+class OutboundPolicyError(Exception):
+    def __init__(self, reason: str, *, status_code: int = 403) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.status_code = status_code
 
 
 def _is_masked_or_empty_number(raw: str | None) -> bool:
@@ -407,6 +418,9 @@ class PendingOutboundCall:
     context: str
     max_duration_sec: int
     room_name: str
+    persona_mode: PersonaMode = "organization"
+    caller_identity: str = ""
+    policy_reason: str = "outbound_requested"
 
 
 @dataclass
@@ -448,6 +462,8 @@ class ActiveCallContext:
     context: str
     room_name: str
     max_duration_sec: int
+    persona_mode: PersonaMode = "organization"
+    caller_identity: str = ""
     started_monotonic: float = field(default_factory=time.monotonic)
     status: str = "active"
     lk_session: LiveKitSession | None = None
@@ -614,6 +630,8 @@ class CallGateway:
         purpose: str,
         context: str,
         prewarm: bool = False,
+        persona_mode: PersonaMode = "organization",
+        caller_identity: str = "",
     ) -> dict[str, Any]:
         metadata: dict[str, Any] = {
             "call_id": call_id,
@@ -622,7 +640,10 @@ class CallGateway:
             "contact_name": contact_name,
             "outbound_purpose": purpose,
             "outbound_context": context,
+            "persona_mode": persona_mode,
+            "caller_identity": caller_identity,
             "persona_config": self.config.persona.model_dump(),
+            "personal_persona_config": self.config.personal_persona.model_dump(),
         }
         if prewarm:
             metadata["prewarm"] = True
@@ -638,6 +659,8 @@ class CallGateway:
         purpose: str,
         context: str,
         room_name: str,
+        persona_mode: PersonaMode = "organization",
+        caller_identity: str = "",
     ) -> PrewarmedCallSession:
         metadata = self._build_room_metadata(
             call_id=call_id,
@@ -647,6 +670,8 @@ class CallGateway:
             purpose=purpose,
             context=context,
             prewarm=True,
+            persona_mode=persona_mode,
+            caller_identity=caller_identity,
         )
         prewarm = PrewarmedCallSession(
             call_id=call_id,
@@ -833,7 +858,9 @@ class CallGateway:
                 context = pending.context
                 max_duration_sec = pending.max_duration_sec
                 room_name = pending.room_name
-                policy_reason = "outbound_requested"
+                policy_reason = pending.policy_reason
+                persona_mode = pending.persona_mode
+                caller_identity = pending.caller_identity
                 if prewarm is not None and prewarm.call_id != call_id:
                     await self._cleanup_prewarm(prewarm, delete_room=True)
                     prewarm = None
@@ -886,6 +913,8 @@ class CallGateway:
                 purpose = "부재중 수신 응대"
                 context = ""
                 max_duration_sec = self.config.inbound.max_call_duration_sec
+                persona_mode = "organization"
+                caller_identity = ""
 
             await self.store.create_call(
                 CallRecord(
@@ -919,6 +948,8 @@ class CallGateway:
                 context=context,
                 room_name=room_name,
                 max_duration_sec=max_duration_sec,
+                persona_mode=persona_mode,
+                caller_identity=caller_identity,
                 aec=aec,
             )
             self._active_call = ctx
@@ -966,6 +997,8 @@ class CallGateway:
                         purpose=purpose,
                         context=context,
                         prewarm=False,
+                        persona_mode=persona_mode,
+                        caller_identity=caller_identity,
                     )
                     lk_session = await self.connector.create_session(
                         room_name=room_name,
@@ -1339,15 +1372,66 @@ class CallGateway:
         purpose: str,
         context: str = "",
         max_duration_sec: int | None = None,
+        persona_mode: PersonaMode | None = None,
+        caller_identity: str = "",
+        dry_run: bool = False,
     ) -> dict[str, Any]:
-        norm_number = normalize_phone_number(phone_number) or phone_number.strip()
-        if not norm_number:
+        eff_mode: PersonaMode = persona_mode or self.config.outbound.default_persona_mode
+        if eff_mode not in ("organization", "personal"):
+            raise ValueError(f"Unsupported persona_mode: {eff_mode!r}")
+
+        clean_identity = (caller_identity or "").strip()
+        if not (phone_number or "").strip():
             raise ValueError("phone_number must not be empty")
+
+        allowed, policy_reason = should_allow_outbound(self.config.outbound, phone_number)
+        if not allowed:
+            raise OutboundPolicyError(policy_reason, status_code=403)
+
+        norm_number = normalize_phone_number(phone_number)
+        hourly_used = await self.store.count_outbound_calls_since(
+            datetime.now(timezone.utc) - timedelta(hours=1)
+        )
+        if hourly_used >= self.config.outbound.max_calls_per_hour:
+            raise OutboundPolicyError("max_outbound_calls_per_hour_exceeded", status_code=429)
+
+        if max_duration_sec is None:
+            duration_limit = self.config.outbound.max_call_duration_sec
+        else:
+            parsed_dur = int(max_duration_sec)
+            if parsed_dur <= 0:
+                raise ValueError("max_duration_sec must be positive")
+            duration_limit = min(parsed_dur, self.config.outbound.max_call_duration_sec)
+
+        if eff_mode == "personal":
+            intro_preview = (
+                f"안녕하세요, {clean_identity} 대신 연락드린 AI 비서입니다."
+                if clean_identity
+                else self.config.personal_persona.default_intro
+            )
+        else:
+            intro_preview = self.config.persona.outbound_intro
+
+        if dry_run:
+            return {
+                "dry_run": True,
+                "allowed": True,
+                "policy_reason": policy_reason,
+                "phone_number": norm_number,
+                "persona_mode": eff_mode,
+                "caller_identity": clean_identity,
+                "purpose": purpose,
+                "context": context,
+                "max_duration_sec": duration_limit,
+                "hourly_used": hourly_used,
+                "hourly_limit": self.config.outbound.max_calls_per_hour,
+                "intro_preview": intro_preview,
+            }
+
         if self._active_call is not None or self._pending_outbound is not None:
             raise RuntimeError("Another call is already active or dialing")
 
         call_id = f"out-{uuid.uuid4().hex[:10]}"
-        duration_limit = max_duration_sec or self.config.inbound.max_call_duration_sec
         pending = PendingOutboundCall(
             call_id=call_id,
             phone_number=norm_number,
@@ -1355,6 +1439,9 @@ class CallGateway:
             context=context,
             max_duration_sec=duration_limit,
             room_name=f"call-{call_id}",
+            persona_mode=eff_mode,
+            caller_identity=clean_identity,
+            policy_reason=policy_reason,
         )
         self._pending_outbound = pending
         await self.store.create_call(
@@ -1365,7 +1452,7 @@ class CallGateway:
                 purpose=purpose,
                 context=context,
                 status="dialing",
-                policy_reason="outbound_requested",
+                policy_reason=policy_reason,
                 room_name=pending.room_name,
             )
         )
@@ -1378,6 +1465,8 @@ class CallGateway:
             purpose=purpose,
             context=context,
             room_name=pending.room_name,
+            persona_mode=eff_mode,
+            caller_identity=clean_identity,
         )
         try:
             dial_result = await self.phone.dial(norm_number)
@@ -1391,6 +1480,8 @@ class CallGateway:
             "call_id": call_id,
             "room_name": pending.room_name,
             "phone_number": norm_number,
+            "persona_mode": eff_mode,
+            "caller_identity": clean_identity,
             "status": "dialing",
             "dial_result": dial_result,
         }
@@ -1572,6 +1663,7 @@ class CallGateway:
                 else None
             ),
             "inbound_policy": self.config.inbound.model_dump(),
+            "outbound_policy": self.config.outbound.model_dump(),
             "sms_policy": self.config.sms.model_dump(),
         }
 
@@ -1586,7 +1678,7 @@ class CallGateway:
             token = self.config.gateway.auth_token
             if token:
                 auth_header = request.headers.get("Authorization", "")
-                if auth_header != f"Bearer {token}":
+                if not hmac.compare_digest(auth_header, f"Bearer {token}"):
                     return web.json_response({"error": "unauthorized"}, status=401)
             return await handler(request)
 
@@ -1601,6 +1693,8 @@ class CallGateway:
         app.router.add_get("/calls/{call_id}", self._http_detail)
         app.router.add_get("/policy/inbound", self._http_get_policy)
         app.router.add_put("/policy/inbound", self._http_set_policy)
+        app.router.add_get("/policy/outbound", self._http_get_outbound_policy)
+        app.router.add_put("/policy/outbound", self._http_set_outbound_policy)
         app.router.add_post("/sms/send", self._http_sms_send)
         app.router.add_get("/sms/messages", self._http_sms_messages)
         app.router.add_get("/sms/policy", self._http_get_sms_policy)
@@ -1643,21 +1737,46 @@ class CallGateway:
         )
 
     async def _http_outbound(self, request: web.Request) -> web.Response:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return web.json_response({"error": f"invalid JSON: {exc}"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "JSON object required"}, status=400)
+
         phone_number = str(body.get("phone_number", "")).strip()
         purpose = str(body.get("purpose", "")).strip()
         context = str(body.get("context", "")).strip()
         max_duration_sec = body.get("max_duration_sec")
+        persona_mode = body.get("persona_mode")
+        caller_identity = str(body.get("caller_identity") or "").strip()
+        dry_run = body.get("dry_run", False)
         if not phone_number or not purpose:
             return web.json_response({"error": "phone_number and purpose are required"}, status=400)
+        if not isinstance(dry_run, bool):
+            return web.json_response({"error": "dry_run must be a boolean"}, status=400)
+        if max_duration_sec is not None and isinstance(max_duration_sec, bool):
+            return web.json_response({"error": "max_duration_sec must be an integer"}, status=400)
+        try:
+            parsed_dur = int(max_duration_sec) if max_duration_sec is not None else None
+        except (TypeError, ValueError):
+            return web.json_response({"error": "max_duration_sec must be an integer"}, status=400)
+
         try:
             res = await self.initiate_outbound_call(
                 phone_number=phone_number,
                 purpose=purpose,
                 context=context,
-                max_duration_sec=int(max_duration_sec) if max_duration_sec is not None else None,
+                max_duration_sec=parsed_dur,
+                persona_mode=persona_mode,
+                caller_identity=caller_identity,
+                dry_run=dry_run,
             )
             return web.json_response(res)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        except OutboundPolicyError as exc:
+            return web.json_response({"error": exc.reason, "policy_reason": exc.reason}, status=exc.status_code)
         except RuntimeError as exc:
             return web.json_response({"error": str(exc)}, status=409)
 
@@ -1707,6 +1826,35 @@ class CallGateway:
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
         self.config.inbound = updated
+        return web.json_response(updated.model_dump())
+
+    async def _http_get_outbound_policy(self, request: web.Request) -> web.Response:
+        return web.json_response(self.config.outbound.model_dump())
+
+    async def _http_set_outbound_policy(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return web.json_response({"error": f"invalid JSON: {exc}"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "JSON object required"}, status=400)
+
+        current = self.config.outbound.model_dump()
+        for key in ("mode", "max_calls_per_hour", "max_call_duration_sec", "default_persona_mode"):
+            if key in body and body[key] is not None:
+                current[key] = body[key]
+        for list_key in ("allowlist", "blocklist"):
+            if list_key in body and body[list_key] is not None:
+                if not isinstance(body[list_key], list):
+                    return web.json_response({"error": f"{list_key} must be a list"}, status=400)
+                current[list_key] = [normalize_phone_number(str(n)) or str(n) for n in body[list_key]]
+        # Hard guard: block_emergency_and_paid cannot be disabled via HTTP API
+        current["block_emergency_and_paid"] = self.config.outbound.block_emergency_and_paid
+        try:
+            updated = OutboundConfig.model_validate(current)
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        self.config.outbound = updated
         return web.json_response(updated.model_dump())
 
     async def _http_sms_send(self, request: web.Request) -> web.Response:
