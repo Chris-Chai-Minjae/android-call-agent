@@ -200,10 +200,10 @@ gateway.db_path: "data/phone-a.db"  |  gateway.db_path: "data/phone-b.db"
 persona: { ...상담 안내... }         |  persona: { ...예약·취소... }
 
 # 각 폰 인스턴스 실행 (1:1 프로세스 쌍)
-uv run flip4-call-agent --config phone-a.yaml agent --mode start
-uv run flip4-call-agent --config phone-a.yaml gateway
-uv run flip4-call-agent --config phone-b.yaml agent --mode start
-uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
+uv run call-agent --config phone-a.yaml agent --mode start
+uv run call-agent --config phone-a.yaml gateway
+uv run call-agent --config phone-b.yaml agent --mode start
+uv run call-agent --config phone-b.yaml gateway</code></pre>
     </div>
   </div>
   <figure class="svg">
@@ -275,7 +275,7 @@ uv run flip4-call-agent --config phone-b.yaml gateway</code></pre>
 LIVEKIT_API_KEY=&lt;YOUR_LIVEKIT_API_KEY&gt;
 LIVEKIT_API_SECRET=&lt;YOUR_LIVEKIT_API_SECRET&gt;
 BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
-# 선택(초기 ADB 배포용): FLIP4_ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code></pre>
+# 선택(초기 ADB 배포용): CALL_AGENT_ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code></pre>
     <div class="cb-foot">환경변수 우선순위: 프로세스 환경변수 &gt; 프로젝트 루트 .env &gt; LIVEKIT_ENV_FILE (~/.config/android-call-agent/livekit.env)</div>
   </div>
   <div class="danger">
@@ -291,8 +291,8 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
     <div class="cc-line"><code>TOKEN="$(openssl rand -hex 32)" &amp;&amp; adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell "su -c 'printf %s \"$TOKEN\" &gt; /data/local/tmp/flip4-bridge.token &amp;&amp; chmod 600 /data/local/tmp/flip4-bridge.token'"</code><span class="cc-note">64자 hex 공유 토큰 생성 및 단말 저장 (.env의 BRIDGE_AUTH_TOKEN과 동일 값 사용)</span></div>
     <div class="cc-line"><code>export ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" BRIDGE_BIND_HOST="&lt;PHONE_WIFI_IP&gt;" BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"</code><span class="cc-note">무선 ADB 타깃 및 LAN 바인딩·토큰 인증 환경변수 지정 (Linux는 ANDROID_JAR, D8_BIN 함께 지정 가능)</span></div>
     <div class="cc-line"><code>bash android-bridge/scripts/build_and_deploy.sh</code><span class="cc-note">Java 컴파일(javac 11) → d8 변환 → /data/local/tmp/flip4-bridge.dex 푸시 → LAN 토큰 인증으로 root 데몬 기동</span></div>
-    <div class="cc-line"><code>uv run flip4-call-agent agent --mode start</code><span class="cc-note">터미널 1에서 LiveKit Voice Agent Worker 실행</span></div>
-    <div class="cc-line"><code>BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code><span class="cc-note">터미널 2에서 CallGateway + HTTP 제어 API(:18780) 실행</span></div>
+    <div class="cc-line"><code>uv run call-agent agent --mode start</code><span class="cc-note">터미널 1에서 LiveKit Voice Agent Worker 실행</span></div>
+    <div class="cc-line"><code>BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway</code><span class="cc-note">터미널 2에서 CallGateway + HTTP 제어 API(:18780) 실행</span></div>
   </div>
   <div class="analogy">
     <div class="label">선택 사항 · USB 로컬 임시 테스트</div>
@@ -301,7 +301,7 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <div class="good">
     <div class="label">기동 후 확인</div>
     <div class="name"><code>/health</code>, <code>/sms/status</code>, <code>calls</code> 3종 점검</div>
-    <p><code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>(loopback 시 <code>http://127.0.0.1:18765/sms/status</code>) 응답에서 <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, <code>"lms_ready": true</code>를 확인하세요. 테스트 통화 후 <code>uv run flip4-call-agent calls --limit 10</code>과 <code>--detail &lt;call_id&gt;</code>로 요약을 확인할 수 있습니다.</p>
+    <p><code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>(loopback 시 <code>http://127.0.0.1:18765/sms/status</code>) 응답에서 <code>"ok": true</code>, <code>"telephony_service_manager_ready": true</code>, <code>"sms_max_korean_bytes": 80</code>, <code>"lms_max_korean_bytes": 2000</code>, <code>"lms_ready": true</code>를 확인하세요. 테스트 통화 후 <code>uv run call-agent calls --limit 10</code>과 <code>--detail &lt;call_id&gt;</code>로 요약을 확인할 수 있습니다.</p>
   </div>
 
   <h2 id="c4"><span class="num">4</span>업종별 <code>persona</code> 설정</h2>
@@ -372,25 +372,25 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <p class="h2-sub">공유기 고정 IP, 64자 토큰 인증, Magisk 부팅 스크립트, <code>systemd</code>로 무인 운영합니다.</p>
   <ol>
     <li><strong>공유기 DHCP 고정 IP:</strong> 스마트폰 Wi-Fi MAC에 고정 사설 IP(예: <code>192.168.0.100</code>)를 할당합니다.</li>
-    <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 무선 ADB(<code>adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code>) 또는 선택적 USB 연결로 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)에 저장하고, 서버 <code>/etc/flip4-call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
+    <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 무선 ADB(<code>adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code>) 또는 선택적 USB 연결로 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)에 저장하고, 서버 <code>/etc/call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
     <li><strong>Magisk 부팅 자동 기동:</strong> 무선 ADB 또는 USB로 <code>magisk_service_flip4_bridge.sh</code>를 <code>/data/adb/service.d/99-flip4-bridge.sh</code>(<code>chmod 755</code>)에 배치합니다. 이후 재부팅 시 USB/ADB 없이도 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4를 기다려 <code>com.flip4.bridge.Main</code>을 기동합니다.</li>
     <li><strong>배터리 80% 보호:</strong> 상시 전원 연결 시 <code>ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; bash android-bridge/scripts/enable_battery_protect.sh</code>(또는 USB)로 충전 상한을 <code>80%</code>로 고정합니다.</li>
   </ol>
   <div class="codeblock">
     <div class="cb-head">Linux / Proxmox LXC systemd 배포 요약</div>
-    <pre><code>sudo useradd -r -s /usr/sbin/nologin flip4 || true
-sudo mkdir -p /opt/flip4-call-agent /etc/flip4-call-agent /var/lib/flip4-call-agent
-sudo chown -R flip4:flip4 /opt/flip4-call-agent /var/lib/flip4-call-agent
-sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/flip4-call-agent/
-cd /opt/flip4-call-agent &amp;&amp; sudo -u flip4 uv sync --no-dev
-sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
-# /etc/flip4-call-agent/config.yaml 에서 bridge.host="192.168.0.100", auto_adb_forward: false 유지
-# /etc/flip4-call-agent/livekit.env (LIVEKIT_*) 및 /etc/flip4-call-agent/env (BRIDGE_AUTH_TOKEN) 작성 (chmod 600)
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service deploy/flip4-mcp.service /etc/systemd/system/
-sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gateway.service flip4-agent.service
+    <pre><code>sudo useradd -r -s /usr/sbin/nologin call-agent || true
+sudo mkdir -p /opt/call-agent /etc/call-agent /var/lib/call-agent
+sudo chown -R call-agent:call-agent /opt/call-agent /var/lib/call-agent
+sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/call-agent/
+cd /opt/call-agent &amp;&amp; sudo -u call-agent uv sync --no-dev
+sudo cp deploy/config.lxc.example.yaml /etc/call-agent/config.yaml
+# /etc/call-agent/config.yaml 에서 bridge.host="192.168.0.100", auto_adb_forward: false 유지
+# /etc/call-agent/livekit.env (LIVEKIT_*) 및 /etc/call-agent/env (BRIDGE_AUTH_TOKEN) 작성 (chmod 600)
+sudo cp deploy/call-agent-gateway.service deploy/call-agent-worker.service deploy/call-agent-mcp.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
 # 원격 Streamable HTTP MCP(/mcp, :18781) 사용 시 함께 기동 + Caddy(deploy/caddy-mcp.example.caddy) 또는 Cloudflare Tunnel 연동:
-# sudo systemctl enable --now flip4-mcp.service</code></pre>
-    <div class="cb-foot">브리지 HTTP/WS는 <code>Authorization: Bearer &lt;token&gt;</code>, TCP 오디오는 <code>CTRL_AUTH (0x08)</code>로 인증하며, 원격 MCP는 <code>MCP_AUTH_TOKEN</code> + <code>MCP_ALLOWED_HOSTS</code> 검증을 강제합니다.</div>
+# sudo systemctl enable --now call-agent-mcp.service</code></pre>
+    <div class="cb-foot">브리지 HTTP/WS는 <code>Authorization: Bearer &lt;token&gt;</code>, TCP 오디오는 <code>CTRL_AUTH (0x08)</code>로 인증하며, 원격 MCP는 <code>MCP_AUTH_TOKEN</code> + <code>MCP_ALLOWED_HOSTS</code> 검증을 강제합니다. 구 <code>flip4-*.service</code> 유닛·<code>FLIP4_*</code> 환경변수·<code>flip4-call-agent</code> CLI 별칭도 1릴리스 동안 호환 유지됩니다.</div>
   </div>
 
   <h2 id="c7"><span class="num">7</span>선택형 <code>booking_api</code> 및 <code>admin_webhook</code> v1.0 계약</h2>
@@ -464,7 +464,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
   <div class="card-block">
     <div class="case-label">Q4</div>
     <h3>PC에 Android 기기가 여러 대 연결되어 ADB 명령이 실패합니다.</h3>
-    <p><code>adb devices</code>로 시리얼을 확인한 뒤 <code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code> 또는 <code>.env</code>(<code>FLIP4_ADB_SERIAL</code>) · <code>config.yaml</code>(<code>bridge.adb_serial</code>)에 지정하세요. 무선 모드(<code>auto_adb_forward: false</code>)에서는 <code>bridge.host</code> IP로 직접 붙습니다.</p>
+    <p><code>adb devices</code>로 시리얼을 확인한 뒤 <code>export ADB_SERIAL=&lt;YOUR_ADB_SERIAL&gt;</code> 또는 <code>.env</code>(<code>CALL_AGENT_ADB_SERIAL</code>) · <code>config.yaml</code>(<code>bridge.adb_serial</code>)에 지정하세요. 무선 모드(<code>auto_adb_forward: false</code>)에서는 <code>bridge.host</code> IP로 직접 붙습니다.</p>
   </div>
   <div class="card-block">
     <div class="case-label">Q5</div>
@@ -482,7 +482,7 @@ sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now flip4-gatewa
     <h3>테스트 통화까지 한 번에 확인하기</h3>
     <ol>
       <li><strong><code>uv run pytest -v</code> 통과 확인:</strong> Python 전체 테스트와 Java <code>d8</code>·JVM 셀프 테스트 통과를 확인합니다.</li>
-      <li><strong><code>whitelist</code>로 본인 번호 테스트:</strong> AI 첫인사 → 바지인(말 끊기) → <code>end_call</code> → <code>uv run flip4-call-agent calls --detail &lt;call_id&gt;</code> 저장까지 확인합니다.</li>
+      <li><strong><code>whitelist</code>로 본인 번호 테스트:</strong> AI 첫인사 → 바지인(말 끊기) → <code>end_call</code> → <code>uv run call-agent calls --detail &lt;call_id&gt;</code> 저장까지 확인합니다.</li>
       <li><strong>운영 전환:</strong> 필요에 따라 <code>inbound.mode</code>와 <code>sms.inbound_reply_mode</code>를 <code>all</code> 또는 <code>non_contacts</code>로 전환합니다.</li>
     </ol>
   </div>

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SERIAL="${ADB_SERIAL:-${FLIP4_ADB_SERIAL:-}}"
+SERIAL="${ADB_SERIAL:-${CALL_AGENT_ADB_SERIAL:-${FLIP4_ADB_SERIAL:-}}}"
 if [[ -n "$SERIAL" && "$SERIAL" != "<YOUR_ADB_SERIAL>" ]]; then
   ADB=(adb -s "$SERIAL")
 else

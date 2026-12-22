@@ -36,7 +36,7 @@
              │ (공유기 Wi-Fi LAN + Token 인증, 선택: USB ADB forward)
              ▼                        ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│ 2. Python Gateway (`uv run flip4-call-agent gateway`)                │
+│ 2. Python Gateway (`uv run call-agent gateway`)                │
 │  • HTTP 제어 API (127.0.0.1:18780) + SQLite 원장 (data/calls.db)     │
 │  • 수신 정책 필터 (inbound.mode / sms.inbound_reply_mode)            │
 │  • WebRTC AEC3 에코 제거 (10ms 16kHz reverse/near stream)            │
@@ -63,7 +63,7 @@
 | `18765` | HTTP / WebSocket (`/events`) | Gateway → Phone | 상태 조회, 통화 제어, SMS 송수신, 이벤트 구독 |
 | `18766` | Framed TCP (`!BI` 헤더 + payload) | 양방향 | `16kHz 16-bit mono PCM` (20ms=640B) 실시간 오디오 |
 | `18780` | HTTP (기본 `127.0.0.1`) | CLI/MCP → Gateway | 로컬 제어 API (`/health`, `/calls/*`, `/sms/*`, `/policy/*`) |
-| `18781` | HTTP (`/mcp`, `/healthz`) | 원격 MCP 클라이언트 → MCP | `flip4-call-agent mcp --transport streamable-http` (`Bearer` + `allowed_hosts`, Caddy/Cloudflare Tunnel) |
+| `18781` | HTTP (`/mcp`, `/healthz`) | 원격 MCP 클라이언트 → MCP | `call-agent mcp --transport streamable-http` (`Bearer` + `allowed_hosts`, Caddy/Cloudflare Tunnel) |
 
 ---
 
@@ -114,12 +114,12 @@ BRIDGE_AUTH_TOKEN=<YOUR_64HEX_TOKEN>
 # MCP_ALLOWED_HOSTS=call.example.com,call.example.com:*,127.0.0.1:*,localhost:*
 
 # 선택: 초기 ADB 배포 시 무선(<PHONE_WIFI_IP>:<ADB_PORT>) 또는 USB 시리얼 지정
-# FLIP4_ADB_SERIAL=<PHONE_WIFI_IP>:<ADB_PORT>
+# CALL_AGENT_ADB_SERIAL=<PHONE_WIFI_IP>:<ADB_PORT>
 ```
 
 > **환경 변수 로딩 우선순위**:
 > `프로세스 환경 변수 > 프로젝트 루트 .env > LIVEKIT_ENV_FILE (기본값 ~/.config/android-call-agent/livekit.env)`
-> 공용 서버에서 키 파일을 별도 경로로 분리하려면 `LIVEKIT_ENV_FILE=/etc/flip4-call-agent/livekit.env`처럼 지정할 수 있습니다.
+> 공용 서버에서 키 파일을 별도 경로로 분리하려면 `LIVEKIT_ENV_FILE=/etc/call-agent/livekit.env`처럼 지정할 수 있습니다.
 
 ### 3.2 `config.yaml` 생성 및 업종별 커스터마이징
 
@@ -207,10 +207,10 @@ bash android-bridge/scripts/build_and_deploy.sh
 
 ```bash
 # 터미널 1: LiveKit Voice Agent Worker
-uv run flip4-call-agent agent --mode start
+uv run call-agent agent --mode start
 
 # 터미널 2: Gateway + Local HTTP Control API (127.0.0.1:18780)
-BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway
 ```
 
 ### 3.4 정상 동작 확인 (`/health`, `/sms/status`, `status`)
@@ -223,8 +223,8 @@ curl -s http://127.0.0.1:18780/health | python3 -m json.tool
 curl -s -H "Authorization: Bearer $TOKEN" http://<PHONE_WIFI_IP>:18765/sms/status | python3 -m json.tool
 
 # CLI 상태 요약 및 최근 통화 조회
-uv run flip4-call-agent status
-uv run flip4-call-agent calls --limit 10
+uv run call-agent status
+uv run call-agent calls --limit 10
 ```
 
 `/sms/status` 응답에서 아래 항목을 확인하세요:
@@ -290,7 +290,7 @@ echo "$TOKEN"
 adb -s <YOUR_ADB_SERIAL> shell "su -c 'printf %s \"$TOKEN\" > /data/local/tmp/flip4-bridge.token && chmod 600 /data/local/tmp/flip4-bridge.token'"
 ```
 
-> 이 토큰은 이후 서버의 `/etc/flip4-call-agent/env` 안 `BRIDGE_AUTH_TOKEN=<생성한 토큰>` (또는 `FLIP4_BRIDGE_TOKEN`)에 동일하게 입력합니다. HTTP/WS는 `Authorization: Bearer <token>`, 오디오 TCP 소켓은 첫 프레임 `CTRL_AUTH (0x08)`로 인증합니다.
+> 이 토큰은 이후 서버의 `/etc/call-agent/env` 안 `BRIDGE_AUTH_TOKEN=<생성한 토큰>` (또는 `CALL_AGENT_BRIDGE_TOKEN`)에 동일하게 입력합니다. HTTP/WS는 `Authorization: Bearer <token>`, 오디오 TCP 소켓은 첫 프레임 `CTRL_AUTH (0x08)`로 인증합니다.
 
 ### 5.3 Magisk 부팅 자동 기동 스크립트 설치
 
@@ -321,39 +321,41 @@ One UI 설정(`battery_protection_threshold=80`, `protect_battery`)과 `/sys/cla
 
 ```bash
 # 1) 전용 계정 및 디렉터리 준비 (서버에서 root 실행)
-sudo useradd -r -s /usr/sbin/nologin flip4 || true
-sudo mkdir -p /opt/flip4-call-agent /etc/flip4-call-agent /var/lib/flip4-call-agent
-sudo chown -R flip4:flip4 /opt/flip4-call-agent /var/lib/flip4-call-agent
+sudo useradd -r -s /usr/sbin/nologin call-agent || true
+sudo mkdir -p /opt/call-agent /etc/call-agent /var/lib/call-agent
+sudo chown -R call-agent:call-agent /opt/call-agent /var/lib/call-agent
 
 # 2) 프로젝트 복사 및 가상환경(.venv) 설치
-sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/flip4-call-agent/
-cd /opt/flip4-call-agent && sudo -u flip4 uv sync --no-dev
+sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/call-agent/
+cd /opt/call-agent && sudo -u call-agent uv sync --no-dev
 
 # 3) 설정 및 비밀값 파일 배치
-sudo cp deploy/config.lxc.example.yaml /etc/flip4-call-agent/config.yaml
-# /etc/flip4-call-agent/config.yaml에서 bridge.host를 단말 고정 IP(예: "192.168.0.100")로 수정,
+sudo cp deploy/config.lxc.example.yaml /etc/call-agent/config.yaml
+# /etc/call-agent/config.yaml에서 bridge.host를 단말 고정 IP(예: "192.168.0.100")로 수정,
 # auto_adb_forward: false 유지, persona 커스터마이징
 
-# /etc/flip4-call-agent/livekit.env 작성 (chmod 600, chown flip4:flip4)
+# /etc/call-agent/livekit.env 작성 (chmod 600, chown call-agent:call-agent)
 #   LIVEKIT_URL=wss://<YOUR_PROJECT>.livekit.cloud
 #   LIVEKIT_API_KEY=<YOUR_LIVEKIT_API_KEY>
 #   LIVEKIT_API_SECRET=<YOUR_LIVEKIT_API_SECRET>
-# /etc/flip4-call-agent/env 작성 (chmod 600, chown flip4:flip4)
+# /etc/call-agent/env 작성 (chmod 600, chown call-agent:call-agent)
 #   BRIDGE_AUTH_TOKEN=<단말에 저장한 64자리 토큰>
 
-# 4) systemd 유닛 등록 및 시작 (원격 MCP 필요 시 flip4-mcp.service 함께 등록)
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service deploy/flip4-mcp.service /etc/systemd/system/
+# 4) systemd 유닛 등록 및 시작 (원격 MCP 필요 시 call-agent-mcp.service 함께 등록)
+sudo cp deploy/call-agent-gateway.service deploy/call-agent-worker.service deploy/call-agent-mcp.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now flip4-gateway.service flip4-agent.service
+sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
 # 원격 Streamable HTTP MCP(/mcp, :18781) 활성화 시:
-# sudo systemctl enable --now flip4-mcp.service
+# sudo systemctl enable --now call-agent-mcp.service
 
 # 5) 상태 및 실시간 로그 확인
-sudo systemctl status flip4-gateway flip4-agent flip4-mcp
-sudo journalctl -u flip4-gateway -u flip4-agent -u flip4-mcp -f
+sudo systemctl status call-agent-gateway call-agent-worker call-agent-mcp
+sudo journalctl -u call-agent-gateway -u call-agent-worker -u call-agent-mcp -f
 ```
 
-> **원격 MCP 리버스 프록시(`deploy/caddy-mcp.example.caddy` · Cloudflare Tunnel):** `/etc/flip4-call-agent/env`에 `MCP_AUTH_TOKEN`과 `MCP_ALLOWED_HOSTS`를 설정해 `flip4-mcp.service`가 `127.0.0.1:18781/mcp`에서 `Bearer` 토큰 및 `Host` 헤더(DNS 리바인딩 방어)를 검증하도록 두고, 앞단에 Caddy(`deploy/caddy-mcp.example.caddy` — `Authorization` 로그 마스킹, `/` · `/healthz`에 `404` 응답) 또는 Cloudflare Tunnel을 연결하세요. 비-루프백 호스트에 `auth_token` 없이 바인딩하면 즉시 기동이 거부됩니다.
+> **호환 별칭(1릴리스):** `flip4_call_agent` Python 패키지 shim, `flip4-call-agent` CLI 별칭, `FLIP4_*` 환경변수 fallback, 기존 `deploy/flip4-*.service` 템플릿을 함께 제공합니다. 신규 배포에는 위 `call-agent` 이름을 사용하세요.
+
+> **원격 MCP 리버스 프록시(`deploy/caddy-mcp.example.caddy` · Cloudflare Tunnel):** `/etc/call-agent/env`에 `MCP_AUTH_TOKEN`과 `MCP_ALLOWED_HOSTS`를 설정해 `call-agent-mcp.service`가 `127.0.0.1:18781/mcp`에서 `Bearer` 토큰 및 `Host` 헤더(DNS 리바인딩 방어)를 검증하도록 두고, 앞단에 Caddy(`deploy/caddy-mcp.example.caddy` — `Authorization` 로그 마스킹, `/` · `/healthz`에 `404` 응답) 또는 Cloudflare Tunnel을 연결하세요. 비-루프백 호스트에 `auth_token` 없이 바인딩하면 즉시 기동이 거부됩니다.
 
 ---
 
@@ -449,11 +451,11 @@ booking_api:
 ### Q4. PC에 Android 기기가 여러 대 연결되어 ADB 명령이 실패합니다.
 - `adb devices`로 대상 단말 시리얼을 확인한 뒤 아래 둘 중 하나(또는 모두)를 설정하세요:
   - 셸 스크립트 실행 시: `export ADB_SERIAL=<YOUR_ADB_SERIAL>`
-  - `.env` / `config.yaml`: `FLIP4_ADB_SERIAL=<YOUR_ADB_SERIAL>` 및 `bridge.adb_serial: "<YOUR_ADB_SERIAL>"`
+  - `.env` / `config.yaml`: `CALL_AGENT_ADB_SERIAL=<YOUR_ADB_SERIAL>` 및 `bridge.adb_serial: "<YOUR_ADB_SERIAL>"`
 - 무선 운영(`bridge.auto_adb_forward: false`)에서는 `adb` 없이 `bridge.host` IP로 직접 연결됩니다.
 
 ### Q5. 무선(LAN) 모드에서 게이트웨이가 브리지에 붙지 못하거나 `401 Unauthorized`가 발생합니다.
-1. 단말 `/data/local/tmp/flip4-bridge.token`과 게이트웨이 `BRIDGE_AUTH_TOKEN`(또는 `FLIP4_BRIDGE_TOKEN`) 앞뒤 공백·개행이 일치하는지 확인하세요.
+1. 단말 `/data/local/tmp/flip4-bridge.token`과 게이트웨이 `BRIDGE_AUTH_TOKEN`(또는 `CALL_AGENT_BRIDGE_TOKEN`) 앞뒤 공백·개행이 일치하는지 확인하세요.
 2. 단말 로그(`/data/local/tmp/flip4-bridge.log`)에서 `auth=enabled` 및 `wlan0` 바인딩 IP를 확인하세요.
 3. 서버↔단말 간 동일 서브넷 Wi-Fi 격리(AP Isolation)가 켜져 있지 않은지 확인하고 TCP `18765`, `18766` 연결을 점검하세요.
 

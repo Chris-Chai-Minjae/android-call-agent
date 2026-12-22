@@ -12,24 +12,24 @@ from typing import Any
 import httpx
 from livekit import rtc
 
-from flip4_call_agent import livekit_gateway as gw_mod
-from flip4_call_agent.audio_utils import SAMPLE_RATE, WebRtcEchoCanceller, encode_wire_frame, pcm16_rms, read_wire_frame, FrameType
-from flip4_call_agent.config import AppConfig, BridgeConfig, GatewayConfig, InboundConfig, OutboundConfig
-from flip4_call_agent.livekit_gateway import (
+from call_agent import livekit_gateway as gw_mod
+from call_agent.audio_utils import SAMPLE_RATE, WebRtcEchoCanceller, encode_wire_frame, pcm16_rms, read_wire_frame, FrameType
+from call_agent.config import AppConfig, BridgeConfig, GatewayConfig, InboundConfig, OutboundConfig
+from call_agent.livekit_gateway import (
     CallGateway,
     LiveKitConnector,
     LiveKitRoomSession,
     LiveKitSession,
     _is_masked_or_empty_number,
 )
-from flip4_call_agent.phone_client import (
+from call_agent.phone_client import (
     CallDirection,
     CallEvent,
     CallStateEnum,
-    Flip4UsbBridgeClient,
+    CallAgentBridgeClient,
     MockPhoneTransport,
 )
-from flip4_call_agent.store import CallStore
+from call_agent.store import CallStore
 
 
 class FakeLiveKitSession(LiveKitSession):
@@ -316,7 +316,7 @@ async def test_bridge_client_set_audio_params_and_play_test_tone():
             )
         return httpx.Response(404, json={"error": "not found"})
 
-    client = Flip4UsbBridgeClient(BridgeConfig())
+    client = CallAgentBridgeClient(BridgeConfig())
     client._http = httpx.AsyncClient(
         base_url=client.base_url,
         transport=httpx.MockTransport(handler),
@@ -720,7 +720,7 @@ async def test_bridge_client_audio_stream_tcp_nodelay_10ms_framing_and_downlink_
     server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
 
-    client = Flip4UsbBridgeClient(
+    client = CallAgentBridgeClient(
         BridgeConfig(host="127.0.0.1", control_port=18765, audio_port=port, auto_adb_forward=False)
     )
     try:

@@ -6,12 +6,12 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 
-from flip4_call_agent.cli import build_parser
-from flip4_call_agent.config import AppConfig, GatewayConfig, InboundConfig, McpConfig, OutboundConfig
-from flip4_call_agent.livekit_gateway import CallGateway, LiveKitConnector, LiveKitSession
-from flip4_call_agent.mcp_server import create_mcp_http_app, create_mcp_server
-from flip4_call_agent.phone_client import MockPhoneTransport
-from flip4_call_agent.store import CallStore, TranscriptTurn
+from call_agent.cli import build_parser
+from call_agent.config import AppConfig, GatewayConfig, InboundConfig, McpConfig, OutboundConfig
+from call_agent.livekit_gateway import CallGateway, LiveKitConnector, LiveKitSession
+from call_agent.mcp_server import create_mcp_http_app, create_mcp_server
+from call_agent.phone_client import MockPhoneTransport
+from call_agent.store import CallStore, TranscriptTurn
 
 
 class _FakeSession(LiveKitSession):

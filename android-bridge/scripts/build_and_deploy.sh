@@ -8,7 +8,7 @@ BUILD_DIR="${BRIDGE_DIR}/build"
 CLASSES_DIR="${BUILD_DIR}/classes"
 DEX_OUT="${BUILD_DIR}/flip4-bridge.dex"
 
-SERIAL="${ADB_SERIAL:-${FLIP4_ADB_SERIAL:-}}"
+SERIAL="${ADB_SERIAL:-${CALL_AGENT_ADB_SERIAL:-${FLIP4_ADB_SERIAL:-}}}"
 ANDROID_JAR="${ANDROID_JAR:-$HOME/Library/Android/sdk/platforms/android-34/android.jar}"
 D8_BIN="${D8_BIN:-$HOME/Library/Android/sdk/build-tools/34.0.0/d8}"
 REMOTE_DEX="/data/local/tmp/flip4-bridge.dex"

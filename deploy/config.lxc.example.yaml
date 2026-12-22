@@ -1,6 +1,7 @@
 # Linux / Proxmox LXC 24/7 Wireless Deployment Configuration Example
-# Copy to /etc/flip4-call-agent/config.yaml on the LXC host and supply secrets
-# (BRIDGE_AUTH_TOKEN or FLIP4_BRIDGE_TOKEN, LIVEKIT_*, etc.) via /etc/flip4-call-agent/env or livekit.env.
+# Copy to /etc/call-agent/config.yaml on the LXC host and supply secrets
+# (CALL_AGENT_BRIDGE_TOKEN or BRIDGE_AUTH_TOKEN, LIVEKIT_*, etc.) via /etc/call-agent/env or livekit.env.
+# Legacy FLIP4_BRIDGE_TOKEN is still accepted as a fallback.
 
 inbound:
   # Safe default until pre-launch verification is complete (disabled | whitelist | non_contacts | all)
@@ -151,7 +152,7 @@ bridge:
   host: "192.168.0.100"
   control_port: 18765
   audio_port: 18766
-  # Provide shared secret via BRIDGE_AUTH_TOKEN (or FLIP4_BRIDGE_TOKEN) env var
+  # Provide shared secret via CALL_AGENT_BRIDGE_TOKEN or BRIDGE_AUTH_TOKEN env var (legacy FLIP4_BRIDGE_TOKEN fallback)
   auth_token: ""
   auto_adb_forward: false
   poll_reconnect_sec: 2.0
@@ -165,15 +166,15 @@ gateway:
   host: 127.0.0.1
   port: 18780
   auth_token: ""
-  db_path: /var/lib/flip4-call-agent/calls.db
-  agent_name: flip4-call-agent
+  db_path: /var/lib/call-agent/calls.db
+  agent_name: call-agent
   aec_enabled: true
   aec_stream_delay_ms: 80
   aec_noise_suppression: false
   aec_high_pass_filter: true
 
 mcp:
-  # Listen on 0.0.0.0 when accessed from reverse proxy / LAN; require MCP_AUTH_TOKEN in /etc/flip4-call-agent/env
+  # Listen on 0.0.0.0 when accessed from reverse proxy / LAN; require MCP_AUTH_TOKEN in /etc/call-agent/env
   host: 127.0.0.1
   port: 18781
   path: /mcp

@@ -13,8 +13,8 @@ from openai.types.realtime.audio_transcription import AudioTranscription
 from openai.types.realtime.realtime_audio_input_turn_detection import ServerVad
 from openai.types.realtime.realtime_reasoning import RealtimeReasoning
 
-from flip4_call_agent import agent_worker as aw_mod
-from flip4_call_agent.agent_worker import (
+from call_agent import agent_worker as aw_mod
+from call_agent.agent_worker import (
     CallAssistant,
     CallSessionLifecycle,
     PersonalCallAssistant,
@@ -27,7 +27,7 @@ from flip4_call_agent.agent_worker import (
     prewarm,
     server,
 )
-from flip4_call_agent.config import (
+from call_agent.config import (
     AppConfig,
     BookingApiConfig,
     GatewayConfig,
@@ -37,9 +37,9 @@ from flip4_call_agent.config import (
     STTConfig,
     VoicePipelineConfig,
 )
-from flip4_call_agent.booking_client import BookingClient
-from flip4_call_agent.notifier import LocalLogNotifier
-from flip4_call_agent.store import CallRecord, CallStore, TranscriptTurn
+from call_agent.booking_client import BookingClient
+from call_agent.notifier import LocalLogNotifier
+from call_agent.store import CallRecord, CallStore, TranscriptTurn
 
 
 def test_agent_server_instance():
@@ -106,7 +106,7 @@ def test_build_system_instructions_inbound_and_outbound_guardrails():
 async def test_call_assistant_check_consultation_availability_tool_success_and_fallback(monkeypatch):
     from datetime import datetime
     import httpx
-    from flip4_call_agent import booking_client as bc_mod
+    from call_agent import booking_client as bc_mod
 
     monkeypatch.setattr(bc_mod, "_now_in_tz", lambda tz: datetime(2026, 12, 7, 10, 0, tzinfo=tz))
     seen_modes: list[str] = []

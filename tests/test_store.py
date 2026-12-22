@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from flip4_call_agent.store import CallRecord, CallStore, TranscriptTurn
+from call_agent.store import CallRecord, CallStore, TranscriptTurn
 
 
 async def test_call_store_crud_and_transcript_ordering(tmp_path: Path):

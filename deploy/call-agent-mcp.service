@@ -1,0 +1,22 @@
+[Unit]
+Description=Call Agent - Remote MCP Server (Streamable HTTP)
+After=network-online.target call-agent-gateway.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=call-agent
+Group=call-agent
+WorkingDirectory=/opt/call-agent
+Environment=PYTHONUNBUFFERED=1
+Environment=CALL_AGENT_CONFIG_PATH=/etc/call-agent/config.yaml
+Environment=LIVEKIT_ENV_FILE=/etc/call-agent/livekit.env
+EnvironmentFile=-/etc/call-agent/env
+ExecStart=/opt/call-agent/.venv/bin/call-agent --config /etc/call-agent/config.yaml mcp --transport streamable-http
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

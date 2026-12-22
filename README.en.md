@@ -11,9 +11,9 @@ Connect a real SIM-enabled Samsung handset to **LiveKit Agents + OpenAI Realtime
 - **No USB cable required (wireless Wi-Fi LAN default):** Continuous runtime operation connects over a static Wi-Fi IP + `64`-char hex shared token (`Authorization: Bearer` and initial TCP audio frame `CTRL_AUTH 0x08`) + Magisk boot autostart (`auto_adb_forward: false`) with zero USB or ADB dependency. Even the one-time initial deploy works wirelessly via Android 12–14 **Wireless Debugging (`adb pair` / `adb connect`)**; USB loopback (`127.0.0.1`) is strictly optional for quick local testing.
 - **Safe by default (`disabled`) + outbound safety guardrails:** `inbound.mode`, `outbound.mode`, and `sms.inbound_reply_mode` all ship set to `disabled`. Test with your own number in `whitelist` mode first. Outbound policy unconditionally hard-blocks emergency numbers (`112`, `119`, `911`, `110`, `1339`), paid `060` numbers, and `<8`-digit shortcodes (while allowing `1588-XXXX`), enforces `max_calls_per_hour: 10`, and supports `dry_run=True` preview checks.
 - **Korean carrier SMS / LMS / RCS support:** Messages up to `80` bytes (EUC-KR) and `68` characters send as standard SMS; longer Korean messages are encoded in pure Java (`MmsPduBuilder.java`) as a single OMA-TS-MMS-ENC v1.2 `M-Send.req` LMS PDU (`<=2000B`), avoiding carrier UDH multipart drops. Inbound polling covers SMS, Samsung Chat+ (RCS), and MMS.
-- **Local SQLite ledger & Streamable HTTP MCP (`v1.1`):** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`, and `flip4-call-agent mcp` serves `13` tools plus `personal`/`organization` outbound profiles over both local `stdio` and remote Streamable HTTP (`/mcp`, `:18781`, Bearer auth + `allowed_hosts`).
+- **Local SQLite ledger & Streamable HTTP MCP (`v1.1`):** Call records, transcripts, SMS logs, and webhook status live in local `data/calls.db`, and `call-agent mcp` serves `13` tools plus `personal`/`organization` outbound profiles over both local `stdio` and remote Streamable HTTP (`/mcp`, `:18781`, Bearer auth + `allowed_hosts`).
 
-> **Included in `v1.1`:** `13` MCP tools (with `get_outbound_policy` and `set_outbound_policy`), `stdio` + remote Streamable HTTP (`/mcp`, `:18781`) transport, `personal` vs `organization` outbound voice personas (`make_call` defaults to `persona_mode="personal"` with `dry_run` preview), immutable outbound safety guardrails, `deploy/flip4-mcp.service`, and `deploy/caddy-mcp.example.caddy`.
+> **Included in `v1.1`:** `13` MCP tools (with `get_outbound_policy` and `set_outbound_policy`), `stdio` + remote Streamable HTTP (`/mcp`, `:18781`) transport, `personal` vs `organization` outbound voice personas (`make_call` defaults to `persona_mode="personal"` with `dry_run` preview), immutable outbound safety guardrails, `deploy/call-agent-mcp.service`, and `deploy/caddy-mcp.example.caddy`.
 
 **Quick links** · [Landing Page (한국어 · English)](https://chris-chai-minjae.github.io/android-call-agent/?lang=en) · [Setup & Operations Guide](https://chris-chai-minjae.github.io/android-call-agent/guide.en.html) · [Detailed Manual (KO)](MANUAL.md) · [MIT License](LICENSE)
 
@@ -37,18 +37,18 @@ In South Korea, obtaining a telecom SIP trunk is effectively restricted to regis
 ```
 
 ### 3) One Server + Multiple Phones (Independent Lines via `--config`)
-Rather than a single-process multiplexer, each phone maps 1:1 to its own `flip4-call-agent --config <phone>.yaml` `gateway` / `agent` process pair. Running multiple configs on one server lets you operate separate AI inbound/outbound call and SMS roles per handset simultaneously:
+Rather than a single-process multiplexer, each phone maps 1:1 to its own `call-agent --config <phone>.yaml` `gateway` / `agent` process pair. Running multiple configs on one server lets you operate separate AI inbound/outbound call and SMS roles per handset simultaneously:
 - Example: Phone #1 for clinic/office reception (`persona`), Phone #2 for bookings/cancellations, Phone #3 for personal outbound calls.
 - Per-file fields to separate: **`bridge.host`** (each phone's Wi-Fi IP), **`gateway.port`** (e.g., `18780`, `18781`), **`gateway.agent_name`**, **`gateway.db_path`**, and **`persona`**.
 
 ```bash
 # Phone #1 (e.g., front desk — bridge.host: 192.168.0.101, gateway.port: 18780)
-uv run flip4-call-agent --config phone1.yaml agent --mode start
-uv run flip4-call-agent --config phone1.yaml gateway
+uv run call-agent --config phone1.yaml agent --mode start
+uv run call-agent --config phone1.yaml gateway
 
 # Phone #2 (e.g., bookings — bridge.host: 192.168.0.102, gateway.port: 18781)
-uv run flip4-call-agent --config phone2.yaml agent --mode start
-uv run flip4-call-agent --config phone2.yaml gateway
+uv run call-agent --config phone2.yaml agent --mode start
+uv run call-agent --config phone2.yaml gateway
 ```
 
 ---
@@ -60,9 +60,9 @@ uv run flip4-call-agent --config phone2.yaml gateway
 | Component | Port / Path | Responsibility |
 |---|---|---|
 | **Samsung Android Bridge** (`app_process64`) | `/data/local/tmp/flip4-bridge.dex`<br>`:18765` HTTP/WS · `:18766` TCP | Runs `TelecomController`, `TelephonyAudioEngine` (`TYPE_TELEPHONY` Rx/Tx, `translation_tx_mute`), `SmsController` + `MmsPduBuilder` |
-| **Python CallGateway** (`flip4-call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + token auth (opt. USB ADB forward), WebRTC AEC3 (`10ms` `16kHz`), inbound/SMS policy filter, LiveKit room dispatch, `SmsResponder` |
-| **LiveKit AgentWorker** (`flip4-call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime` (`openai/gpt-realtime-2.1`) or `pipeline` (STT + LLM + TTS + Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
-| **MCP Server** (`flip4-call-agent mcp`) | `stdio` or HTTP `127.0.0.1:18781/mcp` (`/healthz`) | Exposes `13` call, outbound/inbound/SMS policy, and `personal`/`organization` · `dry_run` tools (Bearer + `allowed_hosts`) |
+| **Python CallGateway** (`call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + token auth (opt. USB ADB forward), WebRTC AEC3 (`10ms` `16kHz`), inbound/SMS policy filter, LiveKit room dispatch, `SmsResponder` |
+| **LiveKit AgentWorker** (`call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime` (`openai/gpt-realtime-2.1`) or `pipeline` (STT + LLM + TTS + Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
+| **MCP Server** (`call-agent mcp`) | `stdio` or HTTP `127.0.0.1:18781/mcp` (`/healthz`) | Exposes `13` call, outbound/inbound/SMS policy, and `personal`/`organization` · `dry_run` tools (Bearer + `allowed_hosts`) |
 
 ---
 
@@ -102,10 +102,10 @@ export BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"
 bash android-bridge/scripts/build_and_deploy.sh
 
 # 4) Terminal 1 — Start LiveKit Voice Agent Worker
-uv run flip4-call-agent agent --mode start
+uv run call-agent agent --mode start
 
 # 5) Terminal 2 — Start CallGateway + local HTTP API (:18780)
-BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway
 ```
 
 > **Optional — USB local loopback testing (`127.0.0.1`):** For temporary USB testing without LAN auth, omit `BRIDGE_BIND_HOST` and `BRIDGE_AUTH_TOKEN_FILE`, set `ADB_SERIAL=<USB_SERIAL>`, run `build_and_deploy.sh`, and run `bash android-bridge/scripts/verify_bridge.sh` against `127.0.0.1`.
@@ -115,8 +115,8 @@ Verify runtime health and SMS readiness:
 ```bash
 curl -s http://127.0.0.1:18780/health | python3 -m json.tool
 curl -s -H "Authorization: Bearer $TOKEN" http://<PHONE_WIFI_IP>:18765/sms/status | python3 -m json.tool
-uv run flip4-call-agent status
-uv run flip4-call-agent calls --limit 10
+uv run call-agent status
+uv run call-agent calls --limit 10
 ```
 
 ---
@@ -161,7 +161,7 @@ uv run flip4-call-agent calls --limit 10
         "--directory",
         "<PROJECT_DIR>",
         "run",
-        "flip4-call-agent",
+        "call-agent",
         "mcp"
       ]
     }
@@ -175,10 +175,10 @@ For remote hubs and external agents, start the Streamable HTTP transport on `/mc
 # Run remote Streamable HTTP MCP server
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
 MCP_ALLOWED_HOSTS="call.example.com,call.example.com:*,127.0.0.1:*,localhost:*" \
-uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
+uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
 ```
 
-The `13` MCP tools exposed by `src/flip4_call_agent/mcp_server.py`:
+The `13` MCP tools exposed by `src/call_agent/mcp_server.py`:
 - **Call control & history (`5`):** `make_call` (`persona_mode="personal"|"organization"`, `caller_identity`, `dry_run`), `hangup_call`, `get_call_status`, `list_recent_calls`, `get_call_detail`
 - **Outbound & inbound call policy (`4`):** `get_outbound_policy`, `set_outbound_policy`, `get_inbound_policy`, `set_inbound_policy`
 - **SMS control & policy (`4`):** `send_sms`, `list_sms`, `get_sms_policy`, `set_sms_policy`
@@ -191,7 +191,7 @@ The `13` MCP tools exposed by `src/flip4_call_agent/mcp_server.py`:
 - **Deployment files:**
   - [`android-bridge/scripts/magisk_service_flip4_bridge.sh`](android-bridge/scripts/magisk_service_flip4_bridge.sh) — Magisk `service.d` boot autostart script
   - [`deploy/config.lxc.example.yaml`](deploy/config.lxc.example.yaml) — Linux / Proxmox LXC wireless configuration example
-  - [`deploy/flip4-gateway.service`](deploy/flip4-gateway.service) · [`deploy/flip4-agent.service`](deploy/flip4-agent.service) · [`deploy/flip4-mcp.service`](deploy/flip4-mcp.service) — `systemd` units
+  - [`deploy/call-agent-gateway.service`](deploy/call-agent-gateway.service) · [`deploy/call-agent-worker.service`](deploy/call-agent-worker.service) · [`deploy/call-agent-mcp.service`](deploy/call-agent-mcp.service) — `systemd` units (legacy `deploy/flip4-*.service` templates, the `flip4-call-agent` CLI alias, and `FLIP4_*` env fallbacks remain supported for one release)
   - [`deploy/caddy-mcp.example.caddy`](deploy/caddy-mcp.example.caddy) — Caddy reverse proxy exposing `/mcp`, masking `Authorization` access logs, and returning `404` on `/` and `/healthz`
 - **Run full test suite (Python tests + Java `javac`/`d8` zero anonymous classes + JVM self-tests):**
 

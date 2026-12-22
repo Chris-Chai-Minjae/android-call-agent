@@ -11,9 +11,9 @@ PC, Mac 또는 Linux / Proxmox LXC 서버에서 **LiveKit Agents + OpenAI Realti
 - **USB 케이블 불필요 (무선 Wi-Fi LAN 기본):** 상시 운영은 공유기 Wi-Fi 고정 IP + `64`자 hex 공유 토큰(`Authorization: Bearer` · 오디오 TCP `CTRL_AUTH 0x08`) + Magisk 부팅 자동기동(`auto_adb_forward: false`)으로 USB와 ADB 없이 동작합니다. 초기 1회 배포도 Android 12~14 **무선 디버깅(`adb pair` / `adb connect`)**으로 진행할 수 있으며, USB loopback(`127.0.0.1`)은 로컬 임시 테스트용 선택 사항입니다.
 - **기본 수·발신 차단 (`disabled`) + 발신 안전 가드레일:** 초기 상태에서는 `inbound.mode`, `outbound.mode`, `sms.inbound_reply_mode`가 모두 `disabled`입니다. `whitelist`로 본인 번호부터 검증한 뒤 전환하세요. 발신 시에는 긴급전화(`112`, `119`, `911`, `110`, `1339`), 유료번호(`060`), 8자리 미만 단축번호를 정책과 무관하게 하드 차단하며 `dry_run=True` 사전 검증과 시간당 발신 상한(`max_calls_per_hour: 10`)을 적용합니다.
 - **한국 통신망 특화 문자 브리지:** `80`바이트(EUC-KR)·`68`자 이하 단문은 SMS로, 초과는 순수 Java OMA-TS-MMS-ENC v1.2 `M-Send.req` 단일 PDU(`MmsPduBuilder.java`)로 변환해 장문 LMS `1`건으로 전송합니다. 수신은 SMS · 삼성 채팅+(RCS) · MMS `3`채널을 폴링합니다.
-- **로컬 SQLite 원장 + 원격 Streamable HTTP MCP (`v1.1`):** 통화 메타데이터, 대화 전문, 문자 이력, 웹훅 상태는 로컬 `data/calls.db`에 기록되며, `flip4-call-agent mcp`가 로컬 `stdio`와 원격 `streamable-http`(`/mcp`, `:18781`, Bearer + `allowed_hosts`) 양쪽에서 도구 `13`종과 `personal`/`organization` 발신 프로필을 제공합니다.
+- **로컬 SQLite 원장 + 원격 Streamable HTTP MCP (`v1.1`):** 통화 메타데이터, 대화 전문, 문자 이력, 웹훅 상태는 로컬 `data/calls.db`에 기록되며, `call-agent mcp`가 로컬 `stdio`와 원격 `streamable-http`(`/mcp`, `:18781`, Bearer + `allowed_hosts`) 양쪽에서 도구 `13`종과 `personal`/`organization` 발신 프로필을 제공합니다.
 
-> **`v1.1` 포함 기능:** `13`종 MCP 도구(`get_outbound_policy` · `set_outbound_policy` 추가), `stdio` + 원격 Streamable HTTP(`/mcp`, `:18781`) 서버, `personal` vs `organization` 발신 프로필(`make_call` 기본값 `persona_mode="personal"`, `dry_run` 지원), 발신 안전 가드레일(긴급/`060`/단축번호 하드 차단 + 시간당 제한), `deploy/flip4-mcp.service` · `deploy/caddy-mcp.example.caddy`가 포함되어 있습니다.
+> **`v1.1` 포함 기능:** `13`종 MCP 도구(`get_outbound_policy` · `set_outbound_policy` 추가), `stdio` + 원격 Streamable HTTP(`/mcp`, `:18781`) 서버, `personal` vs `organization` 발신 프로필(`make_call` 기본값 `persona_mode="personal"`, `dry_run` 지원), 발신 안전 가드레일(긴급/`060`/단축번호 하드 차단 + 시간당 제한), `deploy/call-agent-mcp.service` · `deploy/caddy-mcp.example.caddy`가 포함되어 있습니다.
 
 **바로가기** · [소개 페이지 (한국어 · English)](https://chris-chai-minjae.github.io/android-call-agent/) · [설치·운영 가이드](https://chris-chai-minjae.github.io/android-call-agent/guide.html) · [상세 매뉴얼](MANUAL.md) · [MIT License](LICENSE)
 
@@ -37,18 +37,18 @@ PC, Mac 또는 Linux / Proxmox LXC 서버에서 **LiveKit Agents + OpenAI Realti
 ```
 
 ### 3) 서버 1대 + 멀티 폰(다중 회선) 독립 수·발신
-단일 프로세스 멀티플렉서가 아니라, **폰마다 설정 파일(`--config phone1.yaml`, `--config phone2.yaml`)을 나누어 `flip4-call-agent gateway` / `agent` 프로세스 쌍을 1:1 실행**하는 방식입니다. 연결된 여러 대의 스마트폰(멀티 폰) 번호마다 각기 다른 AI 수·발신과 문자 응대를 동시에 운영할 수 있습니다.
+단일 프로세스 멀티플렉서가 아니라, **폰마다 설정 파일(`--config phone1.yaml`, `--config phone2.yaml`)을 나누어 `call-agent gateway` / `agent` 프로세스 쌍을 1:1 실행**하는 방식입니다. 연결된 여러 대의 스마트폰(멀티 폰) 번호마다 각기 다른 AI 수·발신과 문자 응대를 동시에 운영할 수 있습니다.
 - 예: 1번 폰은 사무실/매장 상담 안내(`persona`), 2번 폰은 예약·취소 전용, 3번 폰은 개인 비서 발신용
 - 설정 파일마다 분리하는 항목: **`bridge.host`**(각 폰 Wi-Fi IP), **`gateway.port`**(예: `18780`, `18781`), **`gateway.agent_name`**, **`gateway.db_path`**, **`persona`**
 
 ```bash
 # 폰 #1 (예: 사무실 상담 — bridge.host: 192.168.0.101, gateway.port: 18780)
-uv run flip4-call-agent --config phone1.yaml agent --mode start
-uv run flip4-call-agent --config phone1.yaml gateway
+uv run call-agent --config phone1.yaml agent --mode start
+uv run call-agent --config phone1.yaml gateway
 
 # 폰 #2 (예: 예약·취소 — bridge.host: 192.168.0.102, gateway.port: 18781)
-uv run flip4-call-agent --config phone2.yaml agent --mode start
-uv run flip4-call-agent --config phone2.yaml gateway
+uv run call-agent --config phone2.yaml agent --mode start
+uv run call-agent --config phone2.yaml gateway
 ```
 
 ---
@@ -60,9 +60,9 @@ uv run flip4-call-agent --config phone2.yaml gateway
 | 구성 요소 | 포트 / 경로 | 역할 |
 |---|---|---|
 | **Samsung Android Bridge** (`app_process64`) | `/data/local/tmp/flip4-bridge.dex`<br>`:18765` HTTP/WS · `:18766` TCP | `TelecomController`, `TelephonyAudioEngine`(`TYPE_TELEPHONY` Rx/Tx, `translation_tx_mute`), `SmsController` + `MmsPduBuilder` 실행 |
-| **Python CallGateway** (`flip4-call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + 토큰 인증 (선택: USB ADB forward), WebRTC AEC3(10ms 16kHz), 수신 정책 필터, LiveKit 룸/디스패치, `SmsResponder` |
-| **LiveKit AgentWorker** (`flip4-call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime`(`openai/gpt-realtime-2.1`) 또는 `pipeline`(STT+LLM+TTS+Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
-| **MCP Server** (`flip4-call-agent mcp`) | `stdio` 또는 HTTP `127.0.0.1:18781/mcp` (`/healthz`) | 통화·발신/수신 정책·문자 제어 도구 `13`종 노출 (`personal`/`organization` · `dry_run`, Bearer + `allowed_hosts`) |
+| **Python CallGateway** (`call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + 토큰 인증 (선택: USB ADB forward), WebRTC AEC3(10ms 16kHz), 수신 정책 필터, LiveKit 룸/디스패치, `SmsResponder` |
+| **LiveKit AgentWorker** (`call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime`(`openai/gpt-realtime-2.1`) 또는 `pipeline`(STT+LLM+TTS+Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
+| **MCP Server** (`call-agent mcp`) | `stdio` 또는 HTTP `127.0.0.1:18781/mcp` (`/healthz`) | 통화·발신/수신 정책·문자 제어 도구 `13`종 노출 (`personal`/`organization` · `dry_run`, Bearer + `allowed_hosts`) |
 
 ---
 
@@ -102,10 +102,10 @@ export BRIDGE_AUTH_TOKEN_FILE="/data/local/tmp/flip4-bridge.token"
 bash android-bridge/scripts/build_and_deploy.sh
 
 # 4) 터미널 1 — LiveKit Voice Agent Worker 기동
-uv run flip4-call-agent agent --mode start
+uv run call-agent agent --mode start
 
 # 5) 터미널 2 — CallGateway + 로컬 HTTP API(:18780) 기동
-BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway
 ```
 
 > **선택 — USB 로컬 임시 테스트 (`127.0.0.1` loopback):** USB 케이블로 임시 테스트할 때는 `BRIDGE_BIND_HOST`와 `BRIDGE_AUTH_TOKEN_FILE` 없이 `ADB_SERIAL=<USB_SERIAL>`만 지정해 `build_and_deploy.sh`를 실행하고, `bash android-bridge/scripts/verify_bridge.sh`로 `127.0.0.1` loopback 상태를 검증할 수 있습니다.
@@ -115,8 +115,8 @@ BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway
 ```bash
 curl -s http://127.0.0.1:18780/health | python3 -m json.tool
 curl -s -H "Authorization: Bearer $TOKEN" http://<PHONE_WIFI_IP>:18765/sms/status | python3 -m json.tool
-uv run flip4-call-agent status
-uv run flip4-call-agent calls --limit 10
+uv run call-agent status
+uv run call-agent calls --limit 10
 ```
 
 ---
@@ -161,7 +161,7 @@ uv run flip4-call-agent calls --limit 10
         "--directory",
         "<PROJECT_DIR>",
         "run",
-        "flip4-call-agent",
+        "call-agent",
         "mcp"
       ]
     }
@@ -175,10 +175,10 @@ uv run flip4-call-agent calls --limit 10
 # 원격 Streamable HTTP MCP 서버 기동 (.env 또는 env에 MCP_AUTH_TOKEN / MCP_ALLOWED_HOSTS 설정)
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" \
 MCP_ALLOWED_HOSTS="call.example.com,call.example.com:*,127.0.0.1:*,localhost:*" \
-uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
+uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
 ```
 
-`src/flip4_call_agent/mcp_server.py`가 노출하는 MCP 도구 `13`종:
+`src/call_agent/mcp_server.py`가 노출하는 MCP 도구 `13`종:
 - **통화 제어·조회 (`5`종):** `make_call`(`persona_mode="personal"|"organization"`, `caller_identity`, `dry_run`), `hangup_call`, `get_call_status`, `list_recent_calls`, `get_call_detail`
 - **발신·수신 통화 정책 (`4`종):** `get_outbound_policy`, `set_outbound_policy`, `get_inbound_policy`, `set_inbound_policy`
 - **문자 제어·조회 (`4`종):** `send_sms`, `list_sms`, `get_sms_policy`, `set_sms_policy`
@@ -191,7 +191,7 @@ uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 
 - **관련 배포 파일:**
   - [`android-bridge/scripts/magisk_service_flip4_bridge.sh`](android-bridge/scripts/magisk_service_flip4_bridge.sh) — Magisk `service.d` 부팅 자동 기동 스크립트
   - [`deploy/config.lxc.example.yaml`](deploy/config.lxc.example.yaml) — Linux / Proxmox LXC 무선 설정 예제
-  - [`deploy/flip4-gateway.service`](deploy/flip4-gateway.service) · [`deploy/flip4-agent.service`](deploy/flip4-agent.service) · [`deploy/flip4-mcp.service`](deploy/flip4-mcp.service) — `systemd` 서비스 유닛
+  - [`deploy/call-agent-gateway.service`](deploy/call-agent-gateway.service) · [`deploy/call-agent-worker.service`](deploy/call-agent-worker.service) · [`deploy/call-agent-mcp.service`](deploy/call-agent-mcp.service) — `systemd` 서비스 유닛 (구 `deploy/flip4-*.service` 템플릿, `flip4-call-agent` CLI 별칭, `FLIP4_*` 환경변수 fallback도 1릴리스 동안 호환 유지)
   - [`deploy/caddy-mcp.example.caddy`](deploy/caddy-mcp.example.caddy) — `/mcp`만 외부 노출하고 `Authorization` 로그를 마스킹하며 `/`, `/healthz`에 `404`를 반환하는 Caddy 리버스 프록시 예제
 - **전체 테스트 실행 (Python + Java `javac`/`d8` 익명 클래스 `0`건 검증 + JVM 셀프 테스트):**
 

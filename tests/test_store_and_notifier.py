@@ -3,13 +3,13 @@ from pathlib import Path
 
 import httpx
 
-from flip4_call_agent.config import NotifierConfig
-from flip4_call_agent.notifier import (
+from call_agent.config import NotifierConfig
+from call_agent.notifier import (
     CallSummaryPayload,
     IntakeFields,
     deliver_admin_webhook,
 )
-from flip4_call_agent.store import CallRecord, CallStore, TranscriptTurn
+from call_agent.store import CallRecord, CallStore, TranscriptTurn
 
 REQUIRED_ADMIN_WEBHOOK_KEYS = {
     "schema_version",

@@ -7,9 +7,9 @@ from typing import Any
 import httpx
 import pytest
 
-from flip4_call_agent import booking_client as bc_mod
-from flip4_call_agent.booking_client import KST, BookingClient, format_availability_summary
-from flip4_call_agent.config import BookingApiConfig, load_config
+from call_agent import booking_client as bc_mod
+from call_agent.booking_client import KST, BookingClient, format_availability_summary
+from call_agent.config import BookingApiConfig, load_config
 
 
 def _sample_availability_payload(mode: str = "phone") -> dict[str, Any]:

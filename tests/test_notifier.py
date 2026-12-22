@@ -1,7 +1,7 @@
 import httpx
 
-from flip4_call_agent.config import NotifierConfig
-from flip4_call_agent.notifier import (
+from call_agent.config import NotifierConfig
+from call_agent.notifier import (
     AgentRelayNotifier,
     CallSummaryPayload,
     CompositeNotifier,

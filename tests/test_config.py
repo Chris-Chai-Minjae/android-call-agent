@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from flip4_call_agent.config import (
+from call_agent.config import (
     AppConfig,
     BridgeConfig,
     GatewayConfig,
