@@ -1,8 +1,8 @@
 from pathlib import Path
 import os
 
-from flip4_call_agent import config as cfg_mod
-from flip4_call_agent.config import (
+from call_agent import config as cfg_mod
+from call_agent.config import (
     DEFAULT_CARTESIA_KO_VOICE_ID,
     AppConfig,
     PersonaConfig,

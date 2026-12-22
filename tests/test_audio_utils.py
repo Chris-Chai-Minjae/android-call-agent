@@ -2,7 +2,7 @@ import asyncio
 import math
 import struct
 
-from flip4_call_agent.audio_utils import (
+from call_agent.audio_utils import (
     AEC_BYTES_PER_FRAME,
     BYTES_PER_MONO_FRAME,
     BYTES_PER_STEREO_FRAME,

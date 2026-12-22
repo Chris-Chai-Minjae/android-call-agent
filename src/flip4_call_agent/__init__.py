@@ -1,3 +1,5 @@
-"""Rooted Samsung Android (12~14) LiveKit + Cartesia bidirectional call agent."""
+"""Backward-compatibility package shim for :mod:`call_agent`."""
 
-__version__ = "0.1.0"
+from call_agent import __version__
+
+__all__ = ["__version__"]

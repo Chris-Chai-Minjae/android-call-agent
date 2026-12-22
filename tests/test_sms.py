@@ -13,9 +13,9 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from flip4_call_agent import livekit_gateway as gw_mod
-from flip4_call_agent.agent_worker import SEND_SMS_RESULT_TIMEOUT_SEC, CallAssistant
-from flip4_call_agent.config import (
+from call_agent import livekit_gateway as gw_mod
+from call_agent.agent_worker import SEND_SMS_RESULT_TIMEOUT_SEC, CallAssistant
+from call_agent.config import (
     AppConfig,
     BookingApiConfig,
     BridgeConfig,
@@ -25,20 +25,20 @@ from flip4_call_agent.config import (
     SmsConfig,
     should_reply_inbound_sms,
 )
-from flip4_call_agent.booking_client import BookingClient
-from flip4_call_agent.livekit_gateway import CallGateway, LiveKitConnector, LiveKitRoomSession, LiveKitSession
-from flip4_call_agent.mcp_server import create_mcp_server
-from flip4_call_agent.phone_client import (
+from call_agent.booking_client import BookingClient
+from call_agent.livekit_gateway import CallGateway, LiveKitConnector, LiveKitRoomSession, LiveKitSession
+from call_agent.mcp_server import create_mcp_server
+from call_agent.phone_client import (
     CallDirection,
     CallEvent,
     CallStateEnum,
-    Flip4UsbBridgeClient,
+    CallAgentBridgeClient,
     MockPhoneTransport,
     SmsEvent,
     parse_bridge_event,
 )
-from flip4_call_agent.sms_responder import SmsResponder, _clean_reply_text, build_sms_system_prompt
-from flip4_call_agent.store import CallStore, SmsRecord
+from call_agent.sms_responder import SmsResponder, _clean_reply_text, build_sms_system_prompt
+from call_agent.store import CallStore, SmsRecord
 
 
 class _FakeSmsSession(LiveKitSession):
@@ -323,7 +323,7 @@ async def test_bridge_client_sms_endpoints_and_ws_event_parsing():
             )
         return httpx.Response(404)
 
-    client = Flip4UsbBridgeClient(BridgeConfig())
+    client = CallAgentBridgeClient(BridgeConfig())
     client._http = httpx.AsyncClient(base_url=client.base_url, transport=httpx.MockTransport(handler))
     try:
         send_res = await client.send_sms("01012345678", "가" * 50)
@@ -1002,7 +1002,7 @@ async def test_sms_responder_truncation_and_lms_transport_flow(tmp_path: Path):
     assert ascii_lms_res["method"] == "lms:mock"
     phone.sent_sms.clear()
 
-    # 4. Flip4UsbBridgeClient preserves single lms transport/method and parts=1
+    # 4. CallAgentBridgeClient preserves single lms transport/method and parts=1
     def lms_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/sms/send":
             body = json.loads(request.content.decode("utf-8"))
@@ -1019,7 +1019,7 @@ async def test_sms_responder_truncation_and_lms_transport_flow(tmp_path: Path):
             )
         return httpx.Response(404)
 
-    bridge_client = Flip4UsbBridgeClient(BridgeConfig())
+    bridge_client = CallAgentBridgeClient(BridgeConfig())
     bridge_client._http = httpx.AsyncClient(
         base_url=bridge_client.base_url,
         transport=httpx.MockTransport(lms_handler),
@@ -1217,7 +1217,7 @@ async def test_rcs_and_mms_sms_event_parsing_dedup_and_handling(tmp_path: Path):
 
 
 async def test_sms_responder_injects_live_availability_context_and_falls_back_cleanly(monkeypatch):
-    from flip4_call_agent import booking_client as bc_mod
+    from call_agent import booking_client as bc_mod
 
     monkeypatch.setattr(bc_mod, "_now_in_tz", lambda tz: datetime(2026, 12, 7, 10, 0, tzinfo=tz))
     persona = PersonaConfig()

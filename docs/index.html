@@ -284,13 +284,13 @@ bash android-bridge/scripts/build_and_deploy.sh
 # 선택: 로컬 USB 임시 테스트(127.0.0.1 loopback)는 BRIDGE_BIND_HOST 미지정 후 verify_bridge.sh 실행
 
 # 터미널 1 — LiveKit AgentWorker
-uv run flip4-call-agent agent --mode start
+uv run call-agent agent --mode start
 
 # 터미널 2 — CallGateway (:18780)
-BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code></pre>
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="quickstart-ko"></p>
-          <p class="detail">첫 테스트 전에 <code>config.yaml</code>의 <code>bridge.host</code>(단말 Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>와 <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code>(<code>whitelist</code> + 본인 번호)를 설정하세요. 기동 후 <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, <code>uv run flip4-call-agent status</code>로 확인할 수 있습니다.</p>
+          <p class="detail">첫 테스트 전에 <code>config.yaml</code>의 <code>bridge.host</code>(단말 Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>와 <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code>(<code>whitelist</code> + 본인 번호)를 설정하세요. 기동 후 <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, <code>uv run call-agent status</code>로 확인할 수 있습니다.</p>
         </div>
       </div></section>
 
@@ -367,9 +367,10 @@ adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; push android-bridge/scripts/magisk
 adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell 'su -c "mv /data/local/tmp/magisk_service_flip4_bridge.sh /data/adb/service.d/99-flip4-bridge.sh &amp;&amp; chmod 755 /data/adb/service.d/99-flip4-bridge.sh"'
 ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" bash android-bridge/scripts/enable_battery_protect.sh
 
-# 3) 서버 /etc/flip4-call-agent/ 배포 (deploy/config.lxc.example.yaml, .service)
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
-sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+# 3) 서버 /etc/call-agent/ 배포 (deploy/config.lxc.example.yaml, .service)
+sudo cp deploy/call-agent-gateway.service deploy/call-agent-worker.service /etc/systemd/system/
+sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
+# 구 deploy/flip4-*.service, FLIP4_* env, flip4-call-agent CLI alias도 1릴리스 동안 호환 유지</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="wireless-ko"></p>
         </div>
@@ -380,7 +381,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
           <p class="kicker">음성 파이프라인 &amp; MCP · v1.1</p>
           <h2>Realtime · Pipeline 음성과 13종 stdio · Streamable HTTP MCP.</h2>
           <p><code>voice_pipeline.mode</code>에서 저지연 <code>realtime</code>(<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code>, LiveKit Inference) 또는 모듈형 <code>pipeline</code>(<code>deepgram/nova-3</code> / <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD)을 선택할 수 있습니다.</p>
-          <p>발신 통화는 <code>organization</code>(<code>CallAssistant</code>)과 <code>personal</code>(<code>PersonalCallAssistant</code>) 프로필로 분리되며 MCP <code>make_call</code> 기본값은 <code>personal</code>(<code>caller_identity</code> 미지정 시 기관 정보 비노출)과 <code>dry_run</code> 사전 검증을 지원합니다. 원격 <code>streamable-http</code> 서버(<code>/mcp</code>, <code>:18781</code>)는 <code>Bearer</code> 인증(비-루프백 시 필수 fail-fast), <code>GET /healthz</code>, <code>allowed_hosts</code> DNS 리바인딩 방어, <code>deploy/flip4-mcp.service</code> · <code>deploy/caddy-mcp.example.caddy</code> · Cloudflare Tunnel을 지원합니다.</p>
+          <p>발신 통화는 <code>organization</code>(<code>CallAssistant</code>)과 <code>personal</code>(<code>PersonalCallAssistant</code>) 프로필로 분리되며 MCP <code>make_call</code> 기본값은 <code>personal</code>(<code>caller_identity</code> 미지정 시 기관 정보 비노출)과 <code>dry_run</code> 사전 검증을 지원합니다. 원격 <code>streamable-http</code> 서버(<code>/mcp</code>, <code>:18781</code>)는 <code>Bearer</code> 인증(비-루프백 시 필수 fail-fast), <code>GET /healthz</code>, <code>allowed_hosts</code> DNS 리바인딩 방어, <code>deploy/call-agent-mcp.service</code> · <code>deploy/caddy-mcp.example.caddy</code> · Cloudflare Tunnel을 지원합니다.</p>
         </div>
         <div>
           <div class="facts">
@@ -394,12 +395,12 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
             </div>
           </div>
           <pre class="code-solo"><code># 1) 로컬 stdio (.mcp.json)
-{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"] }
+{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "call-agent", "mcp"] }
 
 # 2) 원격 Streamable HTTP (/mcp, :18781 — Caddy/Cloudflare Tunnel 뒤)
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
-  uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
-          <p class="detail"><code>src/flip4_call_agent/mcp_server.py</code>가 노출하는 13종 도구를 로컬 <code>stdio</code> 또는 HTTPS Streamable HTTP 허브에서 안전하게 호출합니다.</p>
+  uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
+          <p class="detail"><code>src/call_agent/mcp_server.py</code>가 노출하는 13종 도구를 로컬 <code>stdio</code> 또는 HTTPS Streamable HTTP 허브에서 안전하게 호출합니다.</p>
         </div>
       </div></section>
 
@@ -565,13 +566,13 @@ bash android-bridge/scripts/build_and_deploy.sh
 # Optional: for temporary USB 127.0.0.1 loopback testing, omit BRIDGE_BIND_HOST and run verify_bridge.sh
 
 # Terminal 1 — LiveKit AgentWorker
-uv run flip4-call-agent agent --mode start
+uv run call-agent agent --mode start
 
 # Terminal 2 — CallGateway (:18780)
-BRIDGE_AUTH_TOKEN="$TOKEN" uv run flip4-call-agent gateway</code></pre>
+BRIDGE_AUTH_TOKEN="$TOKEN" uv run call-agent gateway</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="quickstart-en"></p>
-          <p class="detail">Before live testing, set <code>bridge.host</code> (phone Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>, and <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code> to <code>whitelist</code> in <code>config.yaml</code>. Check runtime state with <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, and <code>uv run flip4-call-agent status</code>.</p>
+          <p class="detail">Before live testing, set <code>bridge.host</code> (phone Wi-Fi IP), <code>bridge.auto_adb_forward: false</code>, and <code>inbound.mode</code> / <code>sms.inbound_reply_mode</code> to <code>whitelist</code> in <code>config.yaml</code>. Check runtime state with <code>curl -s http://127.0.0.1:18780/health</code>, <code>curl -s -H "Authorization: Bearer $TOKEN" http://&lt;PHONE_WIFI_IP&gt;:18765/sms/status</code>, and <code>uv run call-agent status</code>.</p>
         </div>
       </div></section>
 
@@ -649,8 +650,9 @@ adb -s &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; shell 'su -c "mv /data/local/tmp/m
 ADB_SERIAL="&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;" bash android-bridge/scripts/enable_battery_protect.sh
 
 # 3) Deploy systemd units (deploy/config.lxc.example.yaml, .service)
-sudo cp deploy/flip4-gateway.service deploy/flip4-agent.service /etc/systemd/system/
-sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pre>
+sudo cp deploy/call-agent-gateway.service deploy/call-agent-worker.service /etc/systemd/system/
+sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
+# Legacy deploy/flip4-*.service units, FLIP4_* env vars, and the flip4-call-agent CLI alias remain supported for one release</code></pre>
           </div>
           <p class="detail" aria-live="polite" data-copy-status="wireless-en"></p>
         </div>
@@ -661,7 +663,7 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
           <p class="kicker">MCP &amp; Voice Pipeline · v1.1</p>
           <h2>Realtime or Pipeline voice plus 13 stdio &amp; Streamable HTTP MCP tools.</h2>
           <p>Choose between low-latency <code>realtime</code> (<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> via LiveKit Inference) or modular <code>pipeline</code> (<code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD) in <code>config.yaml</code>.</p>
-          <p>Outbound calls split into <code>organization</code> (<code>CallAssistant</code>) and <code>personal</code> (<code>PersonalCallAssistant</code>), with MCP <code>make_call</code> defaulting to <code>personal</code> (hiding org identity unless <code>caller_identity</code> is set) and supporting <code>dry_run</code> preflight checks. Remote <code>streamable-http</code> (<code>/mcp</code>, <code>:18781</code>) ships with fail-fast <code>Bearer</code> auth on non-loopback binds, <code>GET /healthz</code>, <code>allowed_hosts</code> DNS rebinding protection, <code>deploy/flip4-mcp.service</code>, <code>deploy/caddy-mcp.example.caddy</code>, and Cloudflare Tunnel support.</p>
+          <p>Outbound calls split into <code>organization</code> (<code>CallAssistant</code>) and <code>personal</code> (<code>PersonalCallAssistant</code>), with MCP <code>make_call</code> defaulting to <code>personal</code> (hiding org identity unless <code>caller_identity</code> is set) and supporting <code>dry_run</code> preflight checks. Remote <code>streamable-http</code> (<code>/mcp</code>, <code>:18781</code>) ships with fail-fast <code>Bearer</code> auth on non-loopback binds, <code>GET /healthz</code>, <code>allowed_hosts</code> DNS rebinding protection, <code>deploy/call-agent-mcp.service</code>, <code>deploy/caddy-mcp.example.caddy</code>, and Cloudflare Tunnel support.</p>
         </div>
         <div>
           <div class="facts">
@@ -675,12 +677,12 @@ sudo systemctl enable --now flip4-gateway.service flip4-agent.service</code></pr
             </div>
           </div>
           <pre class="code-solo"><code># 1) Local stdio (.mcp.json)
-{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "flip4-call-agent", "mcp"] }
+{ "command": "uv", "args": ["--directory", "&lt;PROJECT_DIR&gt;", "run", "call-agent", "mcp"] }
 
 # 2) Remote Streamable HTTP (/mcp, :18781 behind Caddy or Cloudflare Tunnel)
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
-  uv run flip4-call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
-          <p class="detail">Invoke all 13 tools in <code>src/flip4_call_agent/mcp_server.py</code> via local <code>stdio</code> or authenticated HTTPS Streamable HTTP hubs.</p>
+  uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
+          <p class="detail">Invoke all 13 tools in <code>src/call_agent/mcp_server.py</code> via local <code>stdio</code> or authenticated HTTPS Streamable HTTP hubs.</p>
         </div>
       </div></section>
 

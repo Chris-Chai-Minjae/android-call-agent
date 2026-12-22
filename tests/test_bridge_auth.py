@@ -9,15 +9,15 @@ from typing import Any
 import httpx
 import pytest
 
-from flip4_call_agent import phone_client as pc_mod
-from flip4_call_agent.audio_utils import FrameType, encode_wire_frame, read_wire_frame
-from flip4_call_agent.config import BridgeConfig, load_config
-from flip4_call_agent.phone_client import Flip4UsbBridgeClient, HttpPhoneClient
+from call_agent import phone_client as pc_mod
+from call_agent.audio_utils import FrameType, encode_wire_frame, read_wire_frame
+from call_agent.config import BridgeConfig, load_config
+from call_agent.phone_client import CallAgentBridgeClient, HttpPhoneClient
 
 
 def test_frame_type_ctrl_auth_and_wire_roundtrip():
     assert FrameType.CTRL_AUTH == 0x08
-    assert HttpPhoneClient is Flip4UsbBridgeClient
+    assert HttpPhoneClient is CallAgentBridgeClient
 
 
 async def test_ctrl_auth_wire_frame_encode_decode():
@@ -35,6 +35,7 @@ def test_bridge_auth_token_config_and_env_override(monkeypatch):
     assert cfg.auth_token == ""
 
     monkeypatch.delenv("BRIDGE_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("CALL_AGENT_BRIDGE_TOKEN", raising=False)
     monkeypatch.setenv("FLIP4_BRIDGE_TOKEN", "lan-shared-secret")
     loaded = load_config(Path("config.example.yaml"), load_env=False)
     assert loaded.bridge.auth_token == "lan-shared-secret"

@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "flip4-call-agent"
+name = "call-agent"
 version = "0.1.0"
 description = "Rooted Samsung Android (12~14) bridge + LiveKit Agents + Cartesia Korean voice & SMS call agent and MCP server"
 readme = "README.md"
@@ -30,10 +30,11 @@ dev = [
 ]
 
 [project.scripts]
-flip4-call-agent = "flip4_call_agent.cli:main"
+call-agent = "call_agent.cli:main"
+flip4-call-agent = "call_agent.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/flip4_call_agent"]
+packages = ["src/call_agent", "src/flip4_call_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -167,7 +167,7 @@ gateway:
   port: 18780
   auth_token: ""
   db_path: data/calls.db
-  agent_name: flip4-call-agent
+  agent_name: call-agent
   aec_enabled: true
   aec_stream_delay_ms: 80
   aec_noise_suppression: false
