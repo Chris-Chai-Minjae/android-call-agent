@@ -54,6 +54,15 @@ class CallRecord(BaseModel):
     webhook_status: WebhookStatus = "pending"
     webhook_sent_at: str | None = None
     room_name: str = ""
+    transport: str = "android"
+    language: str = ""
+    target_name: str = ""
+    result_status: str = ""
+    evidence_quote: str | None = None
+    ivr_path: list[dict[str, Any]] = Field(default_factory=list)
+    sip_status: int | None = None
+    etiquette_verified: bool | None = None
+    remote_hangup: bool = False
     turns: list[TranscriptTurn] = Field(default_factory=list)
 
 
@@ -109,7 +118,16 @@ class CallStore:
                     follow_up_needed INTEGER NOT NULL DEFAULT 0,
                     webhook_status TEXT NOT NULL DEFAULT 'pending',
                     webhook_sent_at TEXT,
-                    room_name TEXT NOT NULL DEFAULT ''
+                    room_name TEXT NOT NULL DEFAULT '',
+                    transport TEXT NOT NULL DEFAULT 'android',
+                    language TEXT NOT NULL DEFAULT '',
+                    target_name TEXT NOT NULL DEFAULT '',
+                    result_status TEXT NOT NULL DEFAULT '',
+                    evidence_quote TEXT,
+                    ivr_path_json TEXT NOT NULL DEFAULT '[]',
+                    sip_status INTEGER,
+                    etiquette_verified INTEGER,
+                    remote_hangup INTEGER NOT NULL DEFAULT 0
                 );
 
                 CREATE TABLE IF NOT EXISTS transcript_turns (
@@ -156,6 +174,15 @@ class CallStore:
             ("follow_up_needed", "INTEGER NOT NULL DEFAULT 0"),
             ("webhook_status", "TEXT NOT NULL DEFAULT 'pending'"),
             ("webhook_sent_at", "TEXT"),
+            ("transport", "TEXT NOT NULL DEFAULT 'android'"),
+            ("language", "TEXT NOT NULL DEFAULT ''"),
+            ("target_name", "TEXT NOT NULL DEFAULT ''"),
+            ("result_status", "TEXT NOT NULL DEFAULT ''"),
+            ("evidence_quote", "TEXT"),
+            ("ivr_path_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("sip_status", "INTEGER"),
+            ("etiquette_verified", "INTEGER"),
+            ("remote_hangup", "INTEGER NOT NULL DEFAULT 0"),
         ]
         for col, col_def in migrations:
             if col not in existing:
@@ -182,12 +209,17 @@ class CallStore:
                     call_id, direction, remote_number, contact_name, purpose, context,
                     status, policy_reason, started_at, ended_at, duration_sec,
                     summary, followup_action, intake_fields_json, follow_up_needed,
-                    webhook_status, webhook_sent_at, room_name
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    webhook_status, webhook_sent_at, room_name,
+                    transport, language, target_name, result_status, evidence_quote,
+                    ivr_path_json, sip_status, etiquette_verified, remote_hangup
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(call_id) DO UPDATE SET
                     status=excluded.status,
                     room_name=excluded.room_name,
-                    policy_reason=excluded.policy_reason
+                    policy_reason=excluded.policy_reason,
+                    transport=excluded.transport,
+                    language=excluded.language,
+                    target_name=excluded.target_name
                 """,
                 (
                     record.call_id,
@@ -208,6 +240,15 @@ class CallStore:
                     record.webhook_status,
                     record.webhook_sent_at,
                     record.room_name,
+                    record.transport,
+                    record.language,
+                    record.target_name,
+                    record.result_status,
+                    record.evidence_quote,
+                    json.dumps(record.ivr_path, ensure_ascii=False),
+                    record.sip_status,
+                    None if record.etiquette_verified is None else (1 if record.etiquette_verified else 0),
+                    1 if record.remote_hangup else 0,
                 ),
             )
             await conn.commit()
@@ -228,6 +269,15 @@ class CallStore:
         webhook_sent_at: str | None = None,
         room_name: str | None = None,
         contact_name: str | None = None,
+        transport: str | None = None,
+        language: str | None = None,
+        target_name: str | None = None,
+        result_status: str | None = None,
+        evidence_quote: str | None = None,
+        ivr_path: list[dict[str, Any]] | None = None,
+        sip_status: int | None = None,
+        etiquette_verified: bool | None = None,
+        remote_hangup: bool | None = None,
     ) -> None:
         await self.initialize()
         fields: list[str] = []
@@ -246,6 +296,17 @@ class CallStore:
             "webhook_sent_at": webhook_sent_at,
             "room_name": room_name,
             "contact_name": contact_name,
+            "transport": transport,
+            "language": language,
+            "target_name": target_name,
+            "result_status": result_status,
+            "evidence_quote": evidence_quote if evidence_quote is not None else None,
+            "ivr_path_json": json.dumps(ivr_path, ensure_ascii=False) if ivr_path is not None else None,
+            "sip_status": sip_status,
+            "etiquette_verified": (1 if etiquette_verified else 0)
+            if etiquette_verified is not None
+            else None,
+            "remote_hangup": (1 if remote_hangup else 0) if remote_hangup is not None else None,
         }
         for col, val in updates.items():
             if val is not None:
@@ -339,20 +400,62 @@ class CallStore:
             rows = await cur.fetchall()
         return [self._row_to_call(r) for r in rows]
 
-    async def count_outbound_calls_since(self, since: str | datetime) -> int:
+    async def count_outbound_calls_since(
+        self,
+        since: str | datetime,
+        *,
+        transport: str | None = None,
+    ) -> int:
         await self.initialize()
         cutoff = _coerce_since_iso(since)
         async with self._lock:
             conn = self._require_conn()
-            cur = await conn.execute(
-                """
-                SELECT COUNT(*) AS cnt FROM calls
-                WHERE direction = 'outbound' AND started_at >= ?
-                """,
-                (cutoff,),
-            )
+            if transport:
+                cur = await conn.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM calls
+                    WHERE direction = 'outbound' AND started_at >= ? AND transport = ?
+                    """,
+                    (cutoff, transport),
+                )
+            else:
+                cur = await conn.execute(
+                    """
+                    SELECT COUNT(*) AS cnt FROM calls
+                    WHERE direction = 'outbound' AND started_at >= ?
+                    """,
+                    (cutoff,),
+                )
             row = await cur.fetchone()
         return int(row["cnt"]) if row is not None else 0
+
+    async def get_call_result(self, call_id: str) -> dict[str, Any] | None:
+        """Return structured call result fields (SIP result, evidence, IVR path, etiquette)."""
+        record = await self.get_call(call_id)
+        if record is None:
+            return None
+        return {
+            "call_id": record.call_id,
+            "direction": record.direction,
+            "target_number": record.remote_number,
+            "target_name": record.target_name,
+            "transport": record.transport,
+            "language": record.language,
+            "status": record.status,
+            "result_status": record.result_status or record.status,
+            "evidence_quote": record.evidence_quote,
+            "ivr_path": record.ivr_path,
+            "sip_status": record.sip_status,
+            "etiquette_verified": record.etiquette_verified,
+            "remote_hangup": record.remote_hangup,
+            "summary": record.summary,
+            "followup_action": record.followup_action,
+            "follow_up_needed": record.follow_up_needed,
+            "duration_sec": record.duration_sec,
+            "started_at": record.started_at,
+            "ended_at": record.ended_at,
+            "room_name": record.room_name,
+        }
 
     async def list_pending_webhook_calls(self, limit: int = 50) -> list[CallRecord]:
         """List calls whose admin webhook has not yet succeeded (`pending` or `failed`) for replay."""
@@ -385,6 +488,16 @@ class CallStore:
         follow_up = bool(row["follow_up_needed"]) if "follow_up_needed" in row.keys() else False
         wh_status = row["webhook_status"] if "webhook_status" in row.keys() else "pending"
         wh_sent_at = row["webhook_sent_at"] if "webhook_sent_at" in row.keys() else None
+        keys = set(row.keys())
+        raw_ivr = row["ivr_path_json"] if "ivr_path_json" in keys else "[]"
+        try:
+            parsed_ivr = json.loads(raw_ivr or "[]")
+            if not isinstance(parsed_ivr, list):
+                parsed_ivr = []
+        except Exception:
+            parsed_ivr = []
+        raw_etiquette = row["etiquette_verified"] if "etiquette_verified" in keys else None
+        etiquette_verified = None if raw_etiquette is None else bool(raw_etiquette)
 
         return CallRecord(
             call_id=row["call_id"],
@@ -405,6 +518,17 @@ class CallStore:
             webhook_status=wh_status,
             webhook_sent_at=wh_sent_at,
             room_name=row["room_name"],
+            transport=row["transport"] if "transport" in keys else "android",
+            language=row["language"] if "language" in keys else "",
+            target_name=row["target_name"] if "target_name" in keys else "",
+            result_status=row["result_status"] if "result_status" in keys else "",
+            evidence_quote=row["evidence_quote"] if "evidence_quote" in keys else None,
+            ivr_path=parsed_ivr,
+            sip_status=row["sip_status"] if "sip_status" in keys else None,
+            etiquette_verified=etiquette_verified,
+            remote_hangup=bool(row["remote_hangup"])
+            if "remote_hangup" in keys and row["remote_hangup"] is not None
+            else False,
         )
 
     async def record_sms(

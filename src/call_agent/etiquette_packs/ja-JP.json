@@ -1,0 +1,13 @@
+{
+  "lang": "ja-JP",
+  "status": "verified",
+  "label": "Japanese (JP)",
+  "required_farewell_phrases": [
+    "ありがとうございます",
+    "失礼いたします"
+  ],
+  "default_farewell": "ご確認ありがとうございます。失礼いたします。",
+  "default_greeting": "お忙しいところ恐れ入ります。在庫の確認でお電話いたしました。",
+  "post_farewell_wait_sec": 1.0,
+  "case_sensitive": false
+}

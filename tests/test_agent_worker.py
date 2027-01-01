@@ -1409,3 +1409,609 @@ async def test_call_agent_session_personal_mode_uses_personal_assistant(tmp_path
     assert "박지훈" in str(reply_calls[0]["instructions"])
     assert "샘플 상담센터" not in str(reply_calls[0]["instructions"])
     assert "example.com" not in str(reply_calls[0]["instructions"])
+
+
+def test_build_system_instructions_multilingual_language_metadata():
+    persona = PersonaConfig()
+    ja_prompt = build_system_instructions(
+        {
+            "direction": "outbound",
+            "caller_number": "+81300000000",
+            "target_name": "Example Store",
+            "outbound_purpose": "在庫確認",
+            "language": "ja-JP",
+            "transport": "sip",
+        },
+        persona,
+    )
+    assert "日本語" in ja_prompt
+    assert "send_dtmf" in ja_prompt
+    assert "ありがとうございます" in ja_prompt
+    assert "Example Store" in ja_prompt
+
+    en_prompt = build_system_instructions(
+        {
+            "direction": "outbound",
+            "caller_number": "+12125550100",
+            "target_name": "Example Store",
+            "outbound_purpose": "stock check",
+            "language": "en-US",
+        },
+        persona,
+    )
+    assert "English" in en_prompt
+    assert "thank you" in en_prompt.lower()
+
+    # Korean default metadata path is unchanged (no multilingual marker)
+    ko_prompt = build_system_instructions(
+        {
+            "direction": "outbound",
+            "caller_number": "01000000000",
+            "persona_mode": "personal",
+            "language": "ko-KR",
+            "outbound_purpose": "예약 확인",
+        },
+        persona,
+    )
+    assert "[LANGUAGE]" not in ko_prompt
+    assert "감사합니다" in ko_prompt
+
+
+async def test_build_voice_session_language_overrides_transcription_and_stt(monkeypatch):
+    rt_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+    def fake_realtime_model(*args, **kwargs):
+        rt_calls.append((args, kwargs))
+        return SimpleNamespace(kind="realtime")
+
+    monkeypatch.setattr(aw_mod, "RealtimeModel", fake_realtime_model)
+    session_ko = build_voice_session(AppConfig(), language="ko-KR")
+    assert session_ko is not None
+    assert rt_calls[-1][0] == ("openai/gpt-realtime-2.1",)
+    assert rt_calls[-1][1]["input_audio_transcription"] == AudioTranscription(
+        model="gpt-4o-mini-transcribe",
+        language="ko",
+    )
+
+    build_voice_session(AppConfig(), language="ja-JP")
+    assert rt_calls[-1][1]["input_audio_transcription"] == AudioTranscription(
+        model="gpt-4o-mini-transcribe",
+        language="ja",
+    )
+    build_voice_session(AppConfig(), language="en-US")
+    assert rt_calls[-1][1]["input_audio_transcription"] == AudioTranscription(
+        model="gpt-4o-mini-transcribe",
+        language="en",
+    )
+
+    # Pipeline mode overrides STT/TTS language while keeping default prompt models
+    stt_calls: list[dict[str, object]] = []
+    tts_calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        aw_mod.cartesia,
+        "TTS",
+        lambda **kwargs: (tts_calls.append(kwargs), SimpleNamespace(kind="tts"))[1],
+    )
+    monkeypatch.setattr(
+        aw_mod.inference,
+        "STT",
+        lambda **kwargs: (stt_calls.append(kwargs), SimpleNamespace(kind="stt"))[1],
+    )
+    monkeypatch.setattr(aw_mod.inference, "LLM", lambda **kwargs: SimpleNamespace(kind="llm"))
+    monkeypatch.setattr(aw_mod.silero.VAD, "load", lambda **kwargs: SimpleNamespace(kind="vad"))
+    cfg = AppConfig(voice_pipeline=VoicePipelineConfig(mode="pipeline"))
+    build_voice_session(cfg, language="ja-JP")
+    assert stt_calls[-1]["language"] == "ja"
+    assert tts_calls[-1]["language"] == "ja"
+
+
+def test_personal_call_assistant_send_dtmf_tool_only_on_sip():
+    android_assistant = PersonalCallAssistant(instructions="테스트", ctx=None, call_id="a-1")
+    android_tools = {t.info.name for t in android_assistant.tools}  # type: ignore[attr-defined]
+    assert android_tools == {"end_call", "send_sms_to_caller"}
+
+    sip_assistant = PersonalCallAssistant(
+        instructions="테스트", ctx=None, call_id="s-1", transport="sip", language="en-US"
+    )
+    sip_tools = {t.info.name for t in sip_assistant.tools}  # type: ignore[attr-defined]
+    assert sip_tools == {"end_call", "send_sms_to_caller", "send_dtmf"}
+
+
+async def test_sip_assistant_dtmf_packet_and_send_dtmf_action():
+    published: list[dict[str, object]] = []
+    dtmf_calls: list[dict[str, object]] = []
+
+    class FakeLocalParticipant:
+        async def publish_data(self, payload: bytes, *, reliable: bool, topic: str) -> None:
+            published.append(json.loads(payload.decode("utf-8")))
+
+        async def publish_dtmf(self, *, code: int, digit: str) -> None:
+            dtmf_calls.append({"code": code, "digit": digit})
+
+    ctx = SimpleNamespace(room=SimpleNamespace(local_participant=FakeLocalParticipant()))
+    assistant = PersonalCallAssistant(
+        instructions="테스트",
+        ctx=ctx,  # type: ignore[arg-type]
+        call_id="sip-dtmf-1",
+        transport="sip",
+        language="en-US",
+        ivr_mode="preset",
+        preset_digits=["1", "2"],
+    )
+
+    ack = await assistant.handle_send_dtmf_packet(
+        {"type": "send_dtmf", "call_id": "sip-dtmf-1", "digit": "2", "reason": "operator"}
+    )
+    assert ack["ok"] is True
+    assert ack["digit"] == "2" and ack["code"] == 2
+    assert dtmf_calls[-1] == {"code": 2, "digit": "2"}
+    assert [p["type"] for p in published] == ["dtmf_sent"]
+    assert assistant.ivr_navigator.path[-1].digit_sent == "2"
+
+    bad = await assistant.handle_send_dtmf_packet(
+        {"type": "send_dtmf", "call_id": "sip-dtmf-1", "digit": "12"}
+    )
+    assert bad["ok"] is False
+
+    mismatch = await assistant.handle_send_dtmf_packet(
+        {"type": "send_dtmf", "call_id": "other", "digit": "1"}
+    )
+    assert mismatch["ok"] is False and mismatch["error"] == "call_id_mismatch"
+
+    tool_result = await assistant._send_dtmf_action("1", "ivr")
+    assert "DTMF '1'" in tool_result
+    assert dtmf_calls[-1]["digit"] == "1"
+
+    android = PersonalCallAssistant(instructions="테스트", ctx=ctx, call_id="a-dtmf")  # type: ignore[arg-type]
+    android_ack = await android.handle_send_dtmf_packet(
+        {"type": "send_dtmf", "call_id": "a-dtmf", "digit": "1"}
+    )
+    assert android_ack["ok"] is False
+    assert android_ack["error"] == "dtmf_not_supported_on_android"
+    android_tool = await android._send_dtmf_action("1")
+    assert "SIP" in android_tool
+
+
+async def test_sip_assistant_whisper_and_cancel_packets():
+    published: list[dict[str, object]] = []
+    generated: list[dict[str, object]] = []
+    hangup_reasons: list[str] = []
+
+    class FakeLocalParticipant:
+        async def publish_data(self, payload: bytes, *, reliable: bool, topic: str) -> None:
+            published.append(json.loads(payload.decode("utf-8")))
+
+    class FakeSession:
+        def generate_reply(self, **kwargs):
+            generated.append(kwargs)
+            return None
+
+    async def sip_hangup(reason: str) -> None:
+        hangup_reasons.append(reason)
+
+    ctx = SimpleNamespace(room=SimpleNamespace(local_participant=FakeLocalParticipant()))
+    assistant = PersonalCallAssistant(
+        instructions="테스트",
+        ctx=ctx,  # type: ignore[arg-type]
+        call_id="sip-ctrl-1",
+        transport="sip",
+        language="en-US",
+        whisper_instruction="ask about pickup",
+        sip_hangup_fn=sip_hangup,
+    )
+    assistant.attach_session(FakeSession())
+
+    note = assistant.build_initial_whisper_note()
+    assert "DO NOT READ VERBATIM" in note
+    assert "ask about pickup" in note
+
+    ack = await assistant.handle_whisper_packet(
+        {"type": "whisper_to_call", "call_id": "sip-ctrl-1", "instruction": "ask if they can hold one"}
+    )
+    assert ack["ok"] is True and ack["injected"] is True
+    assert generated[-1]["tool_choice"] == "none"
+    assert "DO NOT READ VERBATIM" in str(generated[-1]["instructions"])
+    assert assistant.whisper_manager.get_queue("sip-ctrl-1")[-1].status.value == "consumed"
+
+    empty = await assistant.handle_whisper_packet({"type": "whisper_to_call", "instruction": ""})
+    assert empty["ok"] is False
+
+    cancel_ack = await assistant.handle_cancel_call_packet({"type": "cancel_call", "call_id": "sip-ctrl-1"})
+    assert cancel_ack["ok"] is True and cancel_ack["cancelled"] is True
+    assert any(p.get("type") == "end_call" and p.get("reason") == "cancelled_by_operator" for p in published)
+    assert hangup_reasons == ["cancelled_by_operator"]
+
+
+async def test_end_call_etiquette_gate_waits_farewell_and_remote_hangup_bypasses():
+    published: list[dict[str, object]] = []
+    farewell_calls: list[dict[str, object]] = []
+    hangup_reasons: list[str] = []
+    farewell_done = asyncio.Event()
+
+    async def fake_publish_data(payload: bytes, *, reliable: bool, topic: str) -> None:
+        published.append(json.loads(payload.decode("utf-8")))
+
+    class FakeSpeechHandle:
+        async def wait_for_playout(self) -> None:
+            await farewell_done.wait()
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.input = SimpleNamespace(set_audio_enabled=lambda _enabled: None)
+
+        def generate_reply(self, **kwargs):
+            farewell_calls.append(kwargs)
+            return FakeSpeechHandle()
+
+    async def sip_hangup(reason: str) -> None:
+        hangup_reasons.append(reason)
+
+    ctx = SimpleNamespace(room=SimpleNamespace(local_participant=SimpleNamespace(publish_data=fake_publish_data)))
+    run_ctx = SimpleNamespace(wait_for_playout=lambda: None, session=FakeSession(), speech_handle=None)
+    assistant = PersonalCallAssistant(
+        instructions="테스트",
+        ctx=ctx,  # type: ignore[arg-type]
+        call_id="sip-etq-1",
+        end_call_drain_sec=0.0,
+        post_farewell_wait_sec=0.0,
+        transport="sip",
+        language="ko-KR",
+        sip_hangup_fn=sip_hangup,
+        prewarm_closed_event=None,
+    )
+    assistant.record_conversation_turn("agent", "그럼 확인 부탁드립니다.")
+
+    res = await assistant.end_call(run_ctx, "용건 완료")  # type: ignore[arg-type]
+    assert res is None
+    assert len(farewell_calls) == 1
+    assert published == []
+    assert hangup_reasons == []
+    assert assistant.etiquette_gate.state.value == "farewell_pending"
+
+    farewell_done.set()
+    assert assistant._end_call_task is not None
+    await assistant._end_call_task
+    assert any(p.get("type") == "end_call" for p in published)
+    assert hangup_reasons == ["용건 완료"]
+    assert assistant.etiquette_gate.verified is True
+
+    # Remote hangup bypasses the farewell requirement and waits
+    published.clear()
+    farewell_calls.clear()
+    hangup_reasons.clear()
+    bypass_assistant = PersonalCallAssistant(
+        instructions="테스트",
+        ctx=ctx,  # type: ignore[arg-type]
+        call_id="sip-etq-2",
+        end_call_drain_sec=0.0,
+        post_farewell_wait_sec=0.0,
+        transport="sip",
+        language="ko-KR",
+        sip_hangup_fn=sip_hangup,
+    )
+    bypass_assistant.record_conversation_turn("agent", "그럼 확인 부탁드립니다.")
+    bypass_assistant.handle_remote_hangup()
+    res2 = await bypass_assistant.end_call(run_ctx, "remote_gone")  # type: ignore[arg-type]
+    assert res2 == "통화를 종료했습니다."
+    assert farewell_calls == []
+    assert any(p.get("type") == "end_call" for p in published)
+    assert hangup_reasons == ["remote_gone"]
+    assert bypass_assistant.etiquette_gate.remote_hangup is True
+
+
+async def test_sip_assistant_process_remote_speech_hold_and_ivr():
+    published: list[dict[str, object]] = []
+    dtmf_calls: list[dict[str, object]] = []
+
+    class FakeLocalParticipant:
+        async def publish_data(self, payload: bytes, *, reliable: bool, topic: str) -> None:
+            published.append(json.loads(payload.decode("utf-8")))
+
+        async def publish_dtmf(self, *, code: int, digit: str) -> None:
+            dtmf_calls.append({"code": code, "digit": digit})
+
+    ctx = SimpleNamespace(room=SimpleNamespace(local_participant=FakeLocalParticipant()))
+    assistant = PersonalCallAssistant(
+        instructions="테스트",
+        ctx=ctx,  # type: ignore[arg-type]
+        call_id="sip-ivr-1",
+        transport="sip",
+        language="en-US",
+        ivr_mode="auto",
+    )
+
+    hold_tx, decision = assistant.process_remote_speech("Please hold while we transfer your call. [hold music]")
+    assert hold_tx.suppress_speech is True
+    assert hold_tx.state.value == "on_hold"
+    assert decision is None
+
+    resume_tx, decision2 = assistant.process_remote_speech("Hello, how can I help you today?")
+    assert resume_tx.resumed_now is True
+    assert decision2 is None
+
+    ivr_tx, decision3 = assistant.process_remote_speech("Press 1 for store inventory, press 2 for hours.")
+    assert decision3 is not None and decision3.digit == "1"
+
+    assistant.handle_remote_speech("Press 1 for store inventory, press 2 for hours.")
+    await asyncio.sleep(0)
+    assert dtmf_calls and dtmf_calls[-1]["digit"] == "1"
+    assert any(p.get("type") == "dtmf_sent" for p in published)
+    assert assistant.ivr_navigator.path[-1].digit_sent == "1"
+
+
+def test_evaluate_inbound_sip_participant_applies_inbound_policy():
+    from livekit import rtc
+
+    from call_agent.config import InboundConfig, SipConfig
+
+    part = SimpleNamespace(
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP,
+        attributes={"sip.phoneNumber": "+12125550100"},
+    )
+    cfg_disabled = AppConfig(inbound=InboundConfig(mode="whitelist", allowlist=["+12125550100"]))
+    res_disabled = aw_mod.evaluate_inbound_sip_participant(cfg_disabled, part)
+    assert res_disabled["is_sip"] is True
+    assert res_disabled["allowed"] is False
+    assert res_disabled["policy_reason"] == "inbound_sip_disabled"
+
+    cfg_enabled = AppConfig(
+        inbound=InboundConfig(mode="whitelist", allowlist=["+12125550100"], sip_enabled=True),
+        sip=SipConfig(enabled=True),
+    )
+    res_allowed = aw_mod.evaluate_inbound_sip_participant(cfg_enabled, part)
+    assert res_allowed["is_sip"] is True
+    assert res_allowed["allowed"] is True
+    assert res_allowed["policy_reason"] == "whitelisted"
+    assert res_allowed["language"] == "en-US"
+    assert res_allowed["caller"].startswith("+1")
+
+    other = SimpleNamespace(
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP,
+        attributes={"sip.callerNumber": "+81300000000"},
+    )
+    res_denied = aw_mod.evaluate_inbound_sip_participant(cfg_enabled, other)
+    assert res_denied["allowed"] is False
+    assert res_denied["policy_reason"] == "not_in_allowlist"
+
+    not_sip = SimpleNamespace(kind=None, attributes={})
+    assert aw_mod.evaluate_inbound_sip_participant(cfg_enabled, not_sip)["is_sip"] is False
+
+
+@pytest.mark.parametrize("reason,status,result", [
+    ("completed", "completed", "confirmed"),
+    ("cancelled_by_operator", "canceled", "uncertain"),
+    ("canceled", "canceled", "uncertain"),
+    ("inbound_time_limit", "timed_out", "confirmed"),
+    ("max_duration_timeout", "timed_out", "confirmed"),
+])
+async def test_lifecycle_finalize_persists_sip_result_and_publishes_event(tmp_path, reason, status, result):
+    db_path = tmp_path / "sip_finalize.db"
+    store = CallStore(db_path)
+    await store.initialize()
+    published_events: list[dict[str, object]] = []
+
+    class FakeAssistant:
+        def runtime_audit(self) -> dict[str, object]:
+            return {
+                "ivr_path": [
+                    {"prompt": "Press 1", "digit_sent": "1", "reason": "matched", "timestamp_ms": 100, "attempt": 1}
+                ],
+                "etiquette_verified": True,
+                "etiquette_state": "ready_to_hangup",
+                "remote_hangup": False,
+                "hold_events": [],
+                "whisper_queue": [],
+            }
+
+    async def publish_event(payload: dict[str, object]) -> None:
+        published_events.append(payload)
+
+    cfg = AppConfig(gateway=GatewayConfig(db_path=str(db_path)))
+    lifecycle = CallSessionLifecycle(
+        call_id="sip-fin-1",
+        direction="outbound",
+        remote_number="+12125550100",
+        contact_name="Example Store",
+        purpose="stock check",
+        metadata={
+            "direction": "outbound",
+            "caller_number": "+12125550100",
+            "contact_name": "Example Store",
+            "target_name": "Example Store",
+            "outbound_purpose": "stock check",
+            "transport": "sip",
+            "language": "en-US",
+            "persona_mode": "personal",
+        },
+        started_at_iso="2026-01-01T00:00:00+00:00",
+        started_mono=time.monotonic(),
+        cfg=cfg,
+        store=store,
+        secondary_notifier=LocalLogNotifier(),
+        assistant=FakeAssistant(),
+        publish_event=publish_event,
+    )
+    await aw_mod._ensure_call_record(
+        store, call_id=lifecycle.call_id, direction=lifecycle.direction,
+        remote_number=lifecycle.remote_number, contact_name=lifecycle.contact_name,
+        purpose=lifecycle.purpose, context_text="", room_name="sip-test", transport="sip",
+    )
+    lifecycle.turns.append(
+        TranscriptTurn(call_id="sip-fin-1", speaker="caller", text="Yes, we have it in stock and ready for pickup today.")
+    )
+
+    if reason == "cancelled_by_operator":
+        assistant = PersonalCallAssistant(instructions="test", transport="sip", sip_hangup_fn=lifecycle.finalize)
+        await assistant.handle_cancel_call_packet({"type": "cancel_call"})
+    else:
+        await lifecycle.finalize(reason)
+
+    verify_store = CallStore(db_path)
+    await verify_store.initialize()
+    try:
+        record = await verify_store.get_call("sip-fin-1")
+        assert record is not None
+        assert record.transport == "sip"
+        assert record.language == "en-US"
+        assert record.target_name == "Example Store"
+        assert record.status == status
+        assert record.result_status == result
+        assert record.evidence_quote == "Yes, we have it in stock and ready for pickup today."
+        assert len(record.ivr_path) == 1
+        assert record.sip_status == 200
+        assert record.etiquette_verified is True
+        assert record.remote_hangup is False
+    finally:
+        await verify_store.close()
+
+    assert published_events
+    event = published_events[-1]
+    assert event["type"] == "call_result"
+    assert event["result_status"] == result
+    assert event["status"] == status
+    assert event["transport"] == "sip"
+    assert event["sip_status"] == 200
+    assert event["etiquette_verified"] is True
+
+
+async def test_sip_worker_waits_for_answer_and_localizes_greeting(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    cfg = AppConfig(gateway=GatewayConfig(db_path=str(tmp_path / "answered.db")))
+    monkeypatch.setattr(aw_mod, "load_config", lambda: cfg)
+    session = MagicMock()
+    session.start = AsyncMock()
+    session.generate_reply = AsyncMock()
+    monkeypatch.setattr(aw_mod, "build_voice_session", lambda *a, **kw: session)
+    callbacks = []
+    number = "+1" + "202" + "555" + "0101"
+    ctx = SimpleNamespace(
+        room=SimpleNamespace(name="room", metadata=json.dumps({
+            "transport": "sip", "language": "ja-JP", "caller_number": number,
+        }),
+                             local_participant=SimpleNamespace(publish_data=AsyncMock())),
+        job=SimpleNamespace(metadata='{"call_id":"leg","direction":"outbound","persona_mode":"personal"}'),
+        connect=AsyncMock(), add_shutdown_callback=callbacks.append,
+    )
+    store = CallStore(cfg.gateway.db_path)
+    await store.initialize()
+    try:
+        await store.create_call(CallRecord(call_id="leg", direction="outbound", remote_number=number,
+                                           status="dialing", transport="sip"))
+        task = asyncio.create_task(call_agent_session(ctx))
+        await asyncio.sleep(0.15)
+        session.start.assert_not_awaited()
+        await store.update_call("leg", status="active", sip_status=200)
+        await asyncio.wait_for(task, timeout=2)
+        assert session.start.await_args.kwargs["agent"].transport == "sip"
+        assert "ja-JP" in session.generate_reply.await_args.kwargs["instructions"]
+        await store.update_call("leg", status="canceled")
+        for callback in callbacks:
+            await callback("shutdown")
+        assert (await store.get_call("leg")).status == "canceled"
+    finally:
+        await store.close()
+
+
+async def test_inbound_sip_disabled_rejects_explicit_dispatch(monkeypatch):
+    from livekit import rtc
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(aw_mod, "load_config", AppConfig)
+    participant = SimpleNamespace(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP, attributes={})
+    ctx = SimpleNamespace(
+        room=SimpleNamespace(name="inbound", metadata="", remote_participants={"sip": participant}),
+        job=SimpleNamespace(metadata='{"direction":"inbound","transport":"sip"}'),
+        connect=AsyncMock(), delete_room=AsyncMock(),
+    )
+    await call_agent_session(ctx)
+    ctx.delete_room.assert_awaited_once_with("inbound")
+
+
+async def test_interrupted_farewell_does_not_verify_or_hang_up():
+    from unittest.mock import AsyncMock, MagicMock
+
+    hangup = AsyncMock()
+    assistant = PersonalCallAssistant(instructions="test", transport="sip", language="en-US",
+                                      sip_hangup_fn=hangup, end_call_drain_sec=0)
+    session = MagicMock()
+    session.generate_reply.return_value = SimpleNamespace(wait_for_playout=AsyncMock(), interrupted=True)
+    await assistant.end_call(SimpleNamespace(session=session, wait_for_playout=AsyncMock()), "done")
+    await assistant._end_call_task
+    assert "Thank you" in session.generate_reply.call_args.kwargs["instructions"]
+    assert not assistant.etiquette_gate.verified
+    assert assistant.end_requested_reason is None
+    assistant.handle_remote_hangup()
+    assert assistant.runtime_audit()["remote_hangup"]
+    hangup.assert_not_awaited()
+
+
+@pytest.mark.parametrize("generate", [True, False])
+async def test_verified_farewell_survives_late_turn_and_reentry(generate):
+    from unittest.mock import AsyncMock, MagicMock
+
+    hangup = AsyncMock()
+    agent = PersonalCallAssistant(instructions="test", transport="sip", sip_hangup_fn=hangup,
+                                  post_farewell_wait_sec=0.05, end_call_drain_sec=0)
+    session = MagicMock()
+    session.generate_reply.return_value = SimpleNamespace(
+        wait_for_playout=AsyncMock(), interrupted=False,
+        chat_items=[SimpleNamespace(role="assistant", text_content="감사합니다.")],
+    )
+    context = SimpleNamespace(session=session, wait_for_playout=AsyncMock())
+    if not generate:
+        agent.record_conversation_turn("agent", "감사합니다.")
+    first = asyncio.create_task(agent.end_call(context, "first"))
+    for _ in range(20):
+        await asyncio.sleep(0)
+        if agent.etiquette_gate.verified:
+            break
+    assert agent.etiquette_gate.verified
+    agent.record_conversation_turn("agent", "감사합니다.")
+    assert await agent.end_call(context, "duplicate") is None
+    await first
+    if agent._end_call_task:
+        await agent._end_call_task
+    assert agent.etiquette_gate.verified
+    hangup.assert_awaited_once_with("first")
+
+
+@pytest.mark.parametrize("failure", ["missing", "exception", "timeout", "wrong_phrase"])
+async def test_failed_farewell_allows_remote_hangup(failure):
+    from unittest.mock import AsyncMock, MagicMock
+
+    agent = PersonalCallAssistant(instructions="test", transport="sip", end_call_drain_sec=0)
+    session = MagicMock()
+    if failure == "missing":
+        session.generate_reply = None
+    elif failure == "exception":
+        session.generate_reply.side_effect = RuntimeError("failed")
+    else:
+        session.generate_reply.return_value = SimpleNamespace(
+            wait_for_playout=AsyncMock(side_effect=TimeoutError if failure == "timeout" else None),
+            interrupted=False, chat_items=[SimpleNamespace(role="assistant", text_content="잠시만요.")],
+        )
+    await agent.end_call(SimpleNamespace(session=session, wait_for_playout=AsyncMock()), "done")
+    if agent._end_call_task:
+        await agent._end_call_task
+    assert not agent._end_call_pending and not agent.etiquette_gate.verified
+    assert agent.end_requested_reason is None
+    agent.handle_remote_hangup()
+    assert agent.runtime_audit()["remote_hangup"]
+
+
+async def test_dtmf_failure_never_records_sent_digit():
+    from unittest.mock import AsyncMock
+
+    participant = SimpleNamespace(publish_dtmf=AsyncMock(side_effect=RuntimeError("failed")),
+                                  publish_data=AsyncMock())
+    agent = PersonalCallAssistant(instructions="test", transport="sip",
+                                  ctx=SimpleNamespace(room=SimpleNamespace(local_participant=participant)))
+    assert "실패" in await agent._send_dtmf_action("1")
+    assert not (await agent.handle_send_dtmf_packet({"digit": "2"}))["ok"]
+    agent.handle_remote_speech("Press 1 for store inventory, press 2 for hours.")
+    await asyncio.gather(*agent._background_control_tasks)
+    assert participant.publish_dtmf.await_count == 3
+    assert agent.runtime_audit()["ivr_path"] == []
+    assert agent._published_dtmf == []
+    participant.publish_data.assert_not_awaited()

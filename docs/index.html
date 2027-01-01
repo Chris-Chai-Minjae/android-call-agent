@@ -176,7 +176,7 @@
             <a class="button" href="guide.html">설치·운영 가이드 ↗</a>
             <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
           </div>
-          <p class="hero-note">v1.1 · 삼성 Android 12~14 + Magisk root · Streamable HTTP MCP + 개인/기관 발신 프로필</p>
+          <p class="hero-note">국내 Android SIM · 해외 SIP 전용은 단말과 루팅 불필요</p>
         </div>
         <figure class="preview" aria-label="런타임 브리지 및 안전 정책 요약">
           <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.1 Release</span></div>
@@ -240,8 +240,8 @@
           </div>
           <div class="step">
             <span class="number">03 / PERSONA &amp; MCP</span>
-            <h3>이중 발신 프로필 + MCP 13종</h3>
-            <p><code>persona</code>(<code>organization</code>)와 <code>personal_persona</code>(<code>personal</code>)를 분리하고, 로컬 <code>stdio</code> 및 원격 Streamable HTTP(<code>/mcp</code>, <code>:18781</code>)로 <code>dry_run</code>·발신/수신/문자 정책 13종을 제어합니다.</p>
+            <h3>이중 발신 프로필 + MCP 19종</h3>
+            <p><code>persona</code>(<code>organization</code>)와 <code>personal_persona</code>(<code>personal</code>)를 분리하고, 로컬 <code>stdio</code> 및 원격 Streamable HTTP(<code>/mcp</code>, <code>:18781</code>)로 <code>dry_run</code>·발신/수신/문자 정책 19종을 제어합니다.</p>
           </div>
         </div>
       </div></section>
@@ -379,7 +379,7 @@ sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
       <section class="section" id="mcp"><div class="shell split">
         <div>
           <p class="kicker">음성 파이프라인 &amp; MCP · v1.1</p>
-          <h2>Realtime · Pipeline 음성과 13종 stdio · Streamable HTTP MCP.</h2>
+          <h2>Realtime · Pipeline 음성과 19종 stdio · Streamable HTTP MCP.</h2>
           <p><code>voice_pipeline.mode</code>에서 저지연 <code>realtime</code>(<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code>, LiveKit Inference) 또는 모듈형 <code>pipeline</code>(<code>deepgram/nova-3</code> / <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD)을 선택할 수 있습니다.</p>
           <p>발신 통화는 <code>organization</code>(<code>CallAssistant</code>)과 <code>personal</code>(<code>PersonalCallAssistant</code>) 프로필로 분리되며 MCP <code>make_call</code> 기본값은 <code>personal</code>(<code>caller_identity</code> 미지정 시 기관 정보 비노출)과 <code>dry_run</code> 사전 검증을 지원합니다. 원격 <code>streamable-http</code> 서버(<code>/mcp</code>, <code>:18781</code>)는 <code>Bearer</code> 인증(비-루프백 시 필수 fail-fast), <code>GET /healthz</code>, <code>allowed_hosts</code> DNS 리바인딩 방어, <code>deploy/call-agent-mcp.service</code> · <code>deploy/caddy-mcp.example.caddy</code> · Cloudflare Tunnel을 지원합니다.</p>
         </div>
@@ -400,7 +400,7 @@ sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
 # 2) 원격 Streamable HTTP (/mcp, :18781 — Caddy/Cloudflare Tunnel 뒤)
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
   uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
-          <p class="detail"><code>src/call_agent/mcp_server.py</code>가 노출하는 13종 도구를 로컬 <code>stdio</code> 또는 HTTPS Streamable HTTP 허브에서 안전하게 호출합니다.</p>
+          <p class="detail"><code>src/call_agent/mcp_server.py</code>가 노출하는 19종 도구를 로컬 <code>stdio</code> 또는 HTTPS Streamable HTTP 허브에서 안전하게 호출합니다.</p>
         </div>
       </div></section>
 
@@ -443,7 +443,7 @@ MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,loc
       <section class="section"><div class="shell status">
         <p class="kicker">릴리스 상태</p>
         <h2>v1.1 · MIT License.</h2>
-        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB 케이블 없이 동작하는 24시간 Wi-Fi LAN 브리지(선택: USB ADB loopback), Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), <code>personal</code>/<code>organization</code> 발신 프로필과 발신 안전 가드레일(<code>dry_run</code>·긴급/<code>060</code> 하드 차단), 로컬 <code>stdio</code> + 원격 Streamable HTTP(<code>/mcp</code>) 13종 MCP 도구를 모두 포함합니다.</p>
+        <p>삼성 Android 12~14 + Magisk root 단말(Galaxy Z Flip 4 검증 완료)과 LiveKit Agents를 연결하는 공개 스타터 패키지입니다. USB 케이블 없이 동작하는 24시간 Wi-Fi LAN 브리지(선택: USB ADB loopback), Realtime/Pipeline 음성 응대, 한국 통신망 SMS/LMS/RCS 자동응대, 선택형 <code>booking_api</code> · <code>admin_webhook</code>(<code>schema_version: "1.0"</code>), <code>personal</code>/<code>organization</code> 발신 프로필과 발신 안전 가드레일(<code>dry_run</code>·긴급/<code>060</code> 하드 차단), 로컬 <code>stdio</code> + 원격 Streamable HTTP(<code>/mcp</code>) 19종 MCP 도구를 모두 포함합니다.</p>
       </div></section>
     </div>
 
@@ -458,7 +458,7 @@ MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,loc
             <a class="button" href="guide.en.html">Setup &amp; Ops Guide ↗</a>
             <a class="button" href="https://github.com/Chris-Chai-Minjae/android-call-agent">GitHub ↗</a>
           </div>
-          <p class="hero-note">v1.1 · Samsung Android 12–14 + Magisk root · Streamable HTTP MCP + Dual Outbound Personas</p>
+          <p class="hero-note">Korean Android SIM · International SIP needs no Android device or root</p>
         </div>
         <figure class="preview" aria-label="Runtime bridge and safety policy summary">
           <div class="preview-head"><span>Runtime / Bridge Spec</span><span>v1.1 Release</span></div>
@@ -522,8 +522,8 @@ MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,loc
           </div>
           <div class="step">
             <span class="number">03 / PERSONA &amp; MCP</span>
-            <h3>Dual Personas + 13 MCP Tools</h3>
-            <p>Separates <code>persona</code> (<code>organization</code>) and <code>personal_persona</code> (<code>personal</code>), and exposes 13 tools for calls, <code>dry_run</code>, outbound/inbound/SMS policies over local <code>stdio</code> or remote Streamable HTTP (<code>/mcp</code>, <code>:18781</code>).</p>
+            <h3>Dual Personas + 19 MCP Tools</h3>
+            <p>Separates <code>persona</code> (<code>organization</code>) and <code>personal_persona</code> (<code>personal</code>), and exposes 19 tools for calls, <code>dry_run</code>, outbound/inbound/SMS policies over local <code>stdio</code> or remote Streamable HTTP (<code>/mcp</code>, <code>:18781</code>).</p>
           </div>
         </div>
       </div></section>
@@ -661,7 +661,7 @@ sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
       <section class="section" id="mcp-en"><div class="shell split">
         <div>
           <p class="kicker">MCP &amp; Voice Pipeline · v1.1</p>
-          <h2>Realtime or Pipeline voice plus 13 stdio &amp; Streamable HTTP MCP tools.</h2>
+          <h2>Realtime or Pipeline voice plus 19 stdio &amp; Streamable HTTP MCP tools.</h2>
           <p>Choose between low-latency <code>realtime</code> (<code>openai/gpt-realtime-2.1</code> + <code>gpt-4o-mini-transcribe</code> via LiveKit Inference) or modular <code>pipeline</code> (<code>deepgram/nova-3</code> or <code>cartesia/ink-whisper</code> STT + <code>google/gemma-4-31b-it</code> LLM + <code>cartesia/sonic-3</code> TTS + <code>silero</code> VAD) in <code>config.yaml</code>.</p>
           <p>Outbound calls split into <code>organization</code> (<code>CallAssistant</code>) and <code>personal</code> (<code>PersonalCallAssistant</code>), with MCP <code>make_call</code> defaulting to <code>personal</code> (hiding org identity unless <code>caller_identity</code> is set) and supporting <code>dry_run</code> preflight checks. Remote <code>streamable-http</code> (<code>/mcp</code>, <code>:18781</code>) ships with fail-fast <code>Bearer</code> auth on non-loopback binds, <code>GET /healthz</code>, <code>allowed_hosts</code> DNS rebinding protection, <code>deploy/call-agent-mcp.service</code>, <code>deploy/caddy-mcp.example.caddy</code>, and Cloudflare Tunnel support.</p>
         </div>
@@ -682,7 +682,7 @@ sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service
 # 2) Remote Streamable HTTP (/mcp, :18781 behind Caddy or Cloudflare Tunnel)
 MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,localhost:*" \
   uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781</code></pre>
-          <p class="detail">Invoke all 13 tools in <code>src/call_agent/mcp_server.py</code> via local <code>stdio</code> or authenticated HTTPS Streamable HTTP hubs.</p>
+          <p class="detail">Invoke all 19 tools in <code>src/call_agent/mcp_server.py</code> via local <code>stdio</code> or authenticated HTTPS Streamable HTTP hubs.</p>
         </div>
       </div></section>
 
@@ -725,7 +725,7 @@ MCP_AUTH_TOKEN="$(openssl rand -hex 32)" MCP_ALLOWED_HOSTS="call.example.com,loc
       <section class="section"><div class="shell status">
         <p class="kicker">Release Status</p>
         <h2>v1.1 · MIT License.</h2>
-        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Ships cable-free 24/7 Wi-Fi LAN operation (with optional USB ADB loopback), Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), dual <code>personal</code>/<code>organization</code> outbound personas with safety guardrails (<code>dry_run</code> and emergency/<code>060</code> hard blocks), and 13 MCP tools across both local <code>stdio</code> and remote Streamable HTTP (<code>/mcp</code>).</p>
+        <p>Open-source starter validated on a rooted Samsung Galaxy Z Flip 4 (Samsung Android 12–14 + Magisk root + VoLTE SIM). Ships cable-free 24/7 Wi-Fi LAN operation (with optional USB ADB loopback), Realtime/Pipeline voice sessions, Korean SMS/LMS/RCS handling, optional <code>booking_api</code> and <code>admin_webhook</code> (<code>schema_version: "1.0"</code>), dual <code>personal</code>/<code>organization</code> outbound personas with safety guardrails (<code>dry_run</code> and emergency/<code>060</code> hard blocks), and 19 MCP tools across both local <code>stdio</code> and remote Streamable HTTP (<code>/mcp</code>).</p>
       </div></section>
     </div>
   </main>

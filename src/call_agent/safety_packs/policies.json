@@ -1,0 +1,56 @@
+{
+  "global_emergency_numbers": [
+    "911",
+    "112",
+    "119",
+    "110",
+    "1339",
+    "999",
+    "000"
+  ],
+  "global_blocked_prefixes": [
+    "060",
+    "0120",
+    "0800",
+    "0570",
+    "1800",
+    "1888",
+    "1877",
+    "1866",
+    "1855",
+    "1844",
+    "1833",
+    "1900",
+    "800",
+    "900"
+  ],
+  "countries": {
+    "US": {
+      "label": "United States",
+      "dial_code": "+1",
+      "emergency_numbers": ["911", "112"],
+      "blocked_prefixes": ["1900", "900", "1800", "1888", "1877", "1866", "1855", "1844", "1833", "800"],
+      "toll_free_prefixes": ["1800", "1888", "1877", "1866", "1855", "1844", "1833"],
+      "max_short_code_len": 5
+    },
+    "KR": {
+      "label": "South Korea",
+      "dial_code": "+82",
+      "emergency_numbers": ["112", "119", "1339", "110"],
+      "blocked_prefixes": ["060", "080", "1588", "1577", "1544", "1644", "1800"],
+      "toll_free_prefixes": ["080"],
+      "max_short_code_len": 5
+    },
+    "JP": {
+      "label": "Japan",
+      "dial_code": "+81",
+      "emergency_numbers": ["110", "119", "118"],
+      "blocked_prefixes": ["0120", "0800", "0570", "0990"],
+      "toll_free_prefixes": ["0120", "0800"],
+      "max_short_code_len": 5
+    }
+  },
+  "default_max_duration_sec": 180,
+  "default_max_calls_per_hour": 10,
+  "auto_redial_allowed": false
+}

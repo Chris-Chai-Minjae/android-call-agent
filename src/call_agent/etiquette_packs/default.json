@@ -1,0 +1,13 @@
+{
+  "lang": "default",
+  "status": "experimental",
+  "label": "Default Fallback (Experimental)",
+  "required_farewell_phrases": [
+    "thank you for your time",
+    "thank you"
+  ],
+  "default_farewell": "Thank you for your time. Goodbye.",
+  "default_greeting": "Hello, I am calling to check availability.",
+  "post_farewell_wait_sec": 1.0,
+  "case_sensitive": false
+}

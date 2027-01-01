@@ -193,7 +193,7 @@
     <div class="codeblock">
       <div class="cb-head">폰별 설정 파일에서 분리하는 5가지 항목</div>
       <pre><code># phone-a.yaml (1번 폰: 상담 안내)  |  phone-b.yaml (2번 폰: 예약·취소)
-bridge.host: "192.168.0.101"        |  bridge.host: "192.168.0.102"
+bridge.host: "192.0.2.101"        |  bridge.host: "192.0.2.102"
 gateway.port: 18780                 |  gateway.port: 18781
 gateway.agent_name: "agent-phone-a" |  gateway.agent_name: "agent-phone-b"
 gateway.db_path: "data/phone-a.db"  |  gateway.db_path: "data/phone-b.db"
@@ -208,7 +208,7 @@ uv run call-agent --config phone-b.yaml gateway</code></pre>
   </div>
   <figure class="svg">
     <img src="assets/architecture.svg" width="1120" height="264" alt="발신자, 루팅된 삼성 Android 12-14 브리지, Python CallGateway, LiveKit AgentWorker 및 MCP Server 4단계 흐름도">
-    <figcaption>발신자(VoLTE · SMS/LMS/RCS) ↔ 삼성 Android 브리지(:18765/:18766) ↔ Python CallGateway(127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP 서버(:18781/mcp, 13종 도구).</figcaption>
+    <figcaption>국내 SIM 경로입니다. 해외 SIP 전용은 단말과 루팅이 필요 없습니다. 발신자(VoLTE · SMS/LMS/RCS) ↔ 삼성 Android 브리지(:18765/:18766) ↔ Python CallGateway(127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP 서버(:18781/mcp, 19종 도구).</figcaption>
   </figure>
   <div class="table-wrap">
     <table>
@@ -371,7 +371,7 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <h2 id="c6"><span class="num">6</span>24시간 무선 LXC + Magisk 운영</h2>
   <p class="h2-sub">공유기 고정 IP, 64자 토큰 인증, Magisk 부팅 스크립트, <code>systemd</code>로 무인 운영합니다.</p>
   <ol>
-    <li><strong>공유기 DHCP 고정 IP:</strong> 스마트폰 Wi-Fi MAC에 고정 사설 IP(예: <code>192.168.0.100</code>)를 할당합니다.</li>
+    <li><strong>공유기 DHCP 고정 IP:</strong> 스마트폰 Wi-Fi MAC에 고정 사설 IP(예: <code>192.0.2.100</code>)를 할당합니다.</li>
     <li><strong>64자 hex 공유 토큰:</strong> <code>openssl rand -hex 32</code> 값을 무선 ADB(<code>adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code>) 또는 선택적 USB 연결로 단말 <code>/data/local/tmp/flip4-bridge.token</code>(<code>chmod 600</code>)에 저장하고, 서버 <code>/etc/call-agent/env</code>의 <code>BRIDGE_AUTH_TOKEN</code>에 동일하게 입력합니다. LAN IP 바인딩 시 토큰 파일이 없으면 브리지 기동을 거부합니다.</li>
     <li><strong>Magisk 부팅 자동 기동:</strong> 무선 ADB 또는 USB로 <code>magisk_service_flip4_bridge.sh</code>를 <code>/data/adb/service.d/99-flip4-bridge.sh</code>(<code>chmod 755</code>)에 배치합니다. 이후 재부팅 시 USB/ADB 없이도 <code>sys.boot_completed=1</code>과 <code>wlan0</code> IPv4를 기다려 <code>com.flip4.bridge.Main</code>을 기동합니다.</li>
     <li><strong>배터리 80% 보호:</strong> 상시 전원 연결 시 <code>ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; bash android-bridge/scripts/enable_battery_protect.sh</code>(또는 USB)로 충전 상한을 <code>80%</code>로 고정합니다.</li>
@@ -384,7 +384,7 @@ sudo chown -R call-agent:call-agent /opt/call-agent /var/lib/call-agent
 sudo rsync -a --exclude '.git' --exclude '.venv' ./ /opt/call-agent/
 cd /opt/call-agent &amp;&amp; sudo -u call-agent uv sync --no-dev
 sudo cp deploy/config.lxc.example.yaml /etc/call-agent/config.yaml
-# /etc/call-agent/config.yaml 에서 bridge.host="192.168.0.100", auto_adb_forward: false 유지
+# /etc/call-agent/config.yaml 에서 bridge.host="192.0.2.100", auto_adb_forward: false 유지
 # /etc/call-agent/livekit.env (LIVEKIT_*) 및 /etc/call-agent/env (BRIDGE_AUTH_TOKEN) 작성 (chmod 600)
 sudo cp deploy/call-agent-gateway.service deploy/call-agent-worker.service deploy/call-agent-mcp.service /etc/systemd/system/
 sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now call-agent-gateway.service call-agent-worker.service

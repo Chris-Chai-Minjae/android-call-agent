@@ -148,8 +148,8 @@ voice_pipeline:
 
 bridge:
   adb_serial: "<YOUR_ADB_SERIAL>"
-  # Static LAN IP assigned to your rooted Samsung Android device via router DHCP reservation
-  host: "192.168.0.100"
+  # Replace the TEST-NET placeholder with the device address reserved on your LAN.
+  host: "192.0.2.100"
   control_port: 18765
   audio_port: 18766
   # Provide shared secret via CALL_AGENT_BRIDGE_TOKEN or BRIDGE_AUTH_TOKEN env var (legacy FLIP4_BRIDGE_TOKEN fallback)

@@ -37,7 +37,7 @@ class _FakeConnector(LiveKitConnector):
         return _FakeSession()
 
 
-async def test_mcp_server_all_7_tools_and_end_to_end(tmp_path: Path):
+async def test_mcp_server_all_19_tools_and_end_to_end(tmp_path: Path):
     db_path = tmp_path / "mcp_calls.db"
     cfg = AppConfig(
         inbound=InboundConfig(mode="disabled"),
@@ -70,6 +70,8 @@ async def test_mcp_server_all_7_tools_and_end_to_end(tmp_path: Path):
             "list_sms",
             "get_sms_policy",
             "set_sms_policy",
+            "send_dtmf", "whisper_to_call", "get_call_result",
+            "check_inventory_fallback", "list_policies", "cancel_call",
         }
         assert expected_tools == tool_names
 
@@ -101,6 +103,33 @@ async def test_mcp_server_all_7_tools_and_end_to_end(tmp_path: Path):
             await mcp.call_tool("set_outbound_policy", {"mode": "all"})
         )
         assert out_all_res["mode"] == "all"
+
+        policies = _extract_json(await mcp.call_tool("list_policies", {}))
+        assert {"US", "KR", "JP"} <= policies["safety"]["countries"].keys()
+        assert policies["outbound"]["sip"]["enabled"] is False
+        updated = _extract_json(await mcp.call_tool(
+            "set_outbound_policy", {"sip_max_call_duration_sec": 90, "sip_dry_run": True}
+        ))
+        assert updated["sip"]["max_duration_sec"] == 90
+        assert gateway.sip_transport.config.max_duration_sec == 90
+        number = "+1" + "202" + "555" + "0101"
+        preview = _extract_json(await mcp.call_tool("make_call", {
+            "phone_number": number, "purpose": "inventory", "dry_run": True,
+            "transport": "auto", "ivr_mode": "preset", "preset_digits": ["2"],
+            "target_name": "Store", "language": "en", "whisper_instruction": "ask about pickup",
+        }))
+        assert preview["transport"] == "sip" and preview["language"] == "en-US"
+        assert preview["max_duration_sec"] == 90 and preview["preset_digits"] == ["2"]
+        target = {"name": "Store", "phone_number": number}
+        fallback = _extract_json(await mcp.call_tool("check_inventory_fallback", {
+            "targets": [target], "item": "widget"
+        }))
+        assert fallback["dry_run"] and fallback["overall_status"] == "uncertain"
+        duplicate = _extract_json(await mcp.call_tool("check_inventory_fallback", {
+            "targets": [target, target], "item": "widget"
+        }))
+        assert duplicate["error"] == "duplicate_target"
+        assert phone.dialed_numbers == []
 
         # 2. Update inbound policy
         upd_res = _extract_json(
@@ -135,6 +164,14 @@ async def test_mcp_server_all_7_tools_and_end_to_end(tmp_path: Path):
         status_res = _extract_json(await mcp.call_tool("get_call_status", {}))
         assert status_res["active"] is True
         assert status_res["call"]["call_id"] == call_id
+
+        for tool, args in (("send_dtmf", {"digit": "2"}), ("whisper_to_call", {"instruction": "wait"})):
+            response = _extract_json(await mcp.call_tool(tool, {"call_id": call_id, **args}))
+            assert response["status_code"] == 409
+        mismatch = _extract_json(await mcp.call_tool("cancel_call", {"call_id": "wrong"}))
+        assert mismatch["error"] == "call_id_mismatch"
+        result = _extract_json(await mcp.call_tool("get_call_result", {"call_id": call_id}))
+        assert result["transport"] == "android" and result["ivr_path"] == []
 
         hangup_res = _extract_json(await mcp.call_tool("hangup_call", {"call_id": call_id}))
         assert hangup_res["ok"] is True
@@ -297,6 +334,9 @@ async def test_mcp_streamable_http_end_to_end_roundtrip(tmp_path: Path):
                 )
                 assert r_list.status_code == 200
                 listed_names = {t["name"] for t in r_list.json()["result"]["tools"]}
+                assert len(listed_names) == 19
+                assert {"send_dtmf", "whisper_to_call", "get_call_result",
+                        "check_inventory_fallback", "list_policies", "cancel_call"} <= listed_names
                 assert "make_call" in listed_names
                 assert "get_outbound_policy" in listed_names
                 assert "set_outbound_policy" in listed_names
@@ -365,3 +405,21 @@ def test_cli_mcp_streamable_http_args():
     assert default_args.host is None
     assert default_args.port is None
     assert default_args.path is None
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_inventory_fallback_gateway_offline(dry_run):
+    def unavailable(request):
+        raise httpx.ConnectError("offline", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unavailable)) as client:
+        mcp = create_mcp_server(AppConfig(), http_client=client)
+        response = await mcp.call_tool("check_inventory_fallback", {
+            "targets": [{"name": "test", "phone_number": "+1" + "202" + "555" + "0100"}],
+            "item": "widget", "dry_run": dry_run,
+        })
+        data = response.structured_content or json.loads(response.content[0].text)
+        if dry_run:
+            assert data["dry_run"] and data["overall_status"] == "uncertain"
+        else:
+            assert data == {"ok": False, "error": "gateway_unavailable", "status": "unknown"}

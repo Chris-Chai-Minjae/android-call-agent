@@ -1,0 +1,13 @@
+{
+  "lang": "ko-KR",
+  "status": "verified",
+  "label": "Korean (KR)",
+  "required_farewell_phrases": [
+    "감사합니다",
+    "수고하세요"
+  ],
+  "default_farewell": "확인해 주셔서 감사합니다. 수고하세요.",
+  "default_greeting": "안녕하세요, 매장 재고 문의를 위해 잠시 전화드렸습니다.",
+  "post_farewell_wait_sec": 1.0,
+  "case_sensitive": false
+}

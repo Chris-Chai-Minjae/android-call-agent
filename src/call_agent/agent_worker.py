@@ -35,16 +35,28 @@ from .config import (
     PersonalPersonaConfig,
     load_config,
     load_runtime_env,
+    normalize_e164,
     normalize_phone_number,
+    resolve_language,
+    should_answer_inbound,
+    transcription_language_for,
 )
+from .etiquette import EtiquetteGate, load_etiquette_policy
+from .extractor import extract_evidence, turns_from_call_records
 from .booking_client import BookingClient, format_availability_summary
+from .hold_detector import HoldDetector
+from .ivr import IvrNavigator
+from .models import HoldState, IvrMode
 from .notifier import (
     CallSummaryPayload,
     IntakeFields,
     build_notifier,
     deliver_admin_webhook,
 )
+from .safety import PreDialGuard
+from .sip_transport import dtmf_code_for_digit
 from .store import CallRecord, CallStore, TranscriptTurn, utc_now_iso
+from .whisper import WhisperManager
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +81,85 @@ _PHONE_PATTERN = re.compile(r"(?:\+?82[-\s]?)?0?(?:10|11|16|17|18|19|2|[3-6][1-5
 _TIME_PATTERN = re.compile(r"(?:오늘|내일|모레|월요일|화요일|수요일|목요일|금요일|토요일|일요일|오전|오후|\d{1,2}시(?:\s*\d{1,2}분)?)")
 PREWARM_CALL_ACTIVE_TIMEOUT_SEC: float = 30.0
 SEND_SMS_RESULT_TIMEOUT_SEC: float = 6.0
+FAREWELL_SPEECH_TIMEOUT_SEC: float = 8.0
+_IVR_PROMPT_RE = re.compile(
+    r"(?:\bpress\s+[0-9*#]\b|\bfor\s+\w+[,\s]+press\b|눌러주세요|번호를\s*누르|押してください|番を押)",
+    re.IGNORECASE,
+)
+
+
+def caller_from_sip_attributes(attributes: dict[str, Any] | None) -> str:
+    """Read the caller phone number from LiveKit SIP participant attributes."""
+    if not isinstance(attributes, dict):
+        return ""
+    for key in ("sip.phoneNumber", "sip.callerNumber"):
+        value = attributes.get(key)
+        if value:
+            return str(value).strip()
+    return ""
+
+
+def is_sip_participant(participant: Any) -> bool:
+    kind = getattr(participant, "kind", None)
+    try:
+        from livekit import rtc
+
+        return kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
+    except Exception:
+        return kind is not None and "SIP" in str(kind)
+
+
+def evaluate_inbound_sip_participant(
+    config: AppConfig,
+    participant: Any,
+    *,
+    contact_name: str | None = None,
+) -> dict[str, Any]:
+    """Detect an inbound SIP participant and apply the inbound policy gate."""
+    caller = caller_from_sip_attributes(getattr(participant, "attributes", {}))
+    if not is_sip_participant(participant):
+        return {"is_sip": False, "allowed": False, "caller": "", "policy_reason": "not_sip_participant"}
+    if not config.inbound.sip_enabled:
+        return {
+            "is_sip": True,
+            "allowed": False,
+            "caller": caller,
+            "policy_reason": "inbound_sip_disabled",
+        }
+    allowed, reason = should_answer_inbound(config.inbound, caller, contact_name)
+    norm_caller = normalize_e164(caller) or caller
+    return {
+        "is_sip": True,
+        "allowed": allowed,
+        "caller": norm_caller,
+        "policy_reason": reason,
+        "language": resolve_language(None, norm_caller),
+    }
+
+
+def _looks_like_ivr_prompt(text: str) -> bool:
+    return bool(_IVR_PROMPT_RE.search(text or ""))
+
+
+def _build_multilingual_system_instructions(metadata: dict[str, Any], language: str) -> str:
+    """Build compact non-Korean instructions for SIP calls based on the etiquette pack."""
+    policy = load_etiquette_policy(language)
+    label = {"ja-JP": "日本語", "en-US": "English"}.get(policy.lang, policy.lang)
+    direction = str(metadata.get("direction", "outbound"))
+    caller_number = str(metadata.get("caller_number", ""))
+    target_name = str(metadata.get("target_name") or metadata.get("contact_name") or "")
+    purpose = str(metadata.get("outbound_purpose", ""))
+    context = str(metadata.get("outbound_context", ""))
+    target = target_name or caller_number or "the recipient"
+    return (
+        f"[LANGUAGE] Speak only in {label}. Do not mix other languages. Keep every turn to 1-2 short sentences.\n"
+        f"[CALL] {direction} call to {target} ({caller_number}).\n"
+        f"[PURPOSE] {purpose or 'general inquiry'}. Context: {context or 'none'}. Do not invent facts or commitments.\n"
+        f"[STYLE] Natural telephone pace, polite and concise. Greeting suggestion: \"{policy.default_greeting}\"\n"
+        f"[TOOLS] IVR navigation is managed separately. Do not duplicate automatic or operator `send_dtmf` actions.\n"
+        f"[END] When the task is done, say a clear farewell containing {list(policy.required_farewell_phrases)} "
+        f"(for example \"{policy.default_farewell}\") and only then call `end_call`."
+    )
 
 
 def build_system_instructions(
@@ -76,7 +167,10 @@ def build_system_instructions(
     persona: PersonaConfig,
     personal_persona: PersonalPersonaConfig | None = None,
 ) -> str:
-    """Build compact Korean system instructions from generic PersonaConfig / PersonalPersonaConfig and guardrails."""
+    """Build compact system instructions preserving canonical persona and guardrails."""
+    metadata_language = str(metadata.get("language") or "").strip()
+    if metadata_language and transcription_language_for(metadata_language) != "ko":
+        return _build_multilingual_system_instructions(metadata, metadata_language)
     direction = str(metadata.get("direction", "inbound"))
     caller_number = str(metadata.get("caller_number", ""))
     contact_name = str(metadata.get("contact_name", ""))
@@ -105,7 +199,7 @@ def build_system_instructions(
             f"[언어]한국어 답변에 영어 단어를 섞지 말고 자연스러운 한국어만 사용하세요.\n"
             f"[문자]상대방이 요청할 때만 `send_sms_to_caller` 도구로 안내 문자를 보내세요.\n"
             f"[금지]{forbidden} 등 민감정보 요구·안내 및 임의 결정을 금지합니다.\n"
-            f"[종료]대화가 진행 중일 때는 `end_call`을 호출하지 말고, 용건 완료 후 정중히 감사 끝인사를 마친 다음에만 `end_call`을 호출하세요."
+            f"[종료]대화가 진행 중일 때는 `end_call`을 호출하지 말고, 용건 완료 후 ‘감사합니다’로 정중히 감사 끝인사를 마친 다음에만 `end_call`을 호출하세요."
         )
 
     farewell = "먼저 감사 끝인사를 마친 다음에만" if direction == "outbound" else "먼저 끝인사를 마친 다음에만"
@@ -280,18 +374,51 @@ def generate_call_summary(
 class PersonalCallAssistant(Agent):
     """LiveKit Voice Agent for personal outbound phone calls without organization tools."""
 
+    def _make_send_dtmf_tool(self) -> Any:
+        @function_tool
+        async def send_dtmf(digit: str, reason: str = "ivr") -> str:
+            """SIP 통화에서 IVR 메뉴 선택을 위해 DTMF 톤을 보냅니다."""
+            return await self._send_dtmf_action(digit, reason)
+
+        return send_dtmf
+
+    async def _send_dtmf_action(self, digit: str, reason: str = "ivr") -> str:
+        if self._transport != "sip":
+            return "DTMF는 SIP(해외) 통화에서만 지원됩니다."
+        clean_digit = str(digit).strip()
+        try:
+            dtmf_code_for_digit(clean_digit)
+        except ValueError as exc:
+            return str(exc)
+        if await self._publish_dtmf(clean_digit, reason=reason or "ivr") is None:
+            return "DTMF 전송 실패."
+        self._ivr.record_manual_digit(clean_digit, reason=reason or "ivr")
+        return f"DTMF '{clean_digit}' 전송 완료."
+
     def __init__(
         self,
         *,
         instructions: str,
         ctx: JobContext | None = None,
         call_id: str = "",
-        end_call_drain_sec: float = 0.8,
+        end_call_drain_sec: float = 1.2,
         sms_result_timeout_sec: float = SEND_SMS_RESULT_TIMEOUT_SEC,
         prewarm_release_event: asyncio.Event | None = None,
         prewarm_closed_event: asyncio.Event | None = None,
+        transport: str = "android",
+        language: str = "ko-KR",
+        target_name: str = "",
+        ivr_mode: str = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
+        sip_hangup_fn: Callable[[str], Awaitable[None]] | None = None,
+        post_farewell_wait_sec: float | None = None,
     ) -> None:
-        super().__init__(instructions=instructions)
+        transport_norm = (transport or "android").strip().lower()
+        extra_tools: list[Any] = []
+        if transport_norm == "sip":
+            extra_tools.append(self._make_send_dtmf_tool())
+        super().__init__(instructions=instructions, tools=extra_tools or None)
         self._ctx = ctx
         self._call_id = call_id
         self._end_call_drain_sec = max(0.0, float(end_call_drain_sec))
@@ -300,8 +427,78 @@ class PersonalCallAssistant(Agent):
         self._prewarm_closed_event = prewarm_closed_event
         self._pending_sms_results: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._sms_listener_attached = False
+        self._background_control_tasks: set[asyncio.Task[Any]] = set()
         self.end_requested_reason: str | None = None
+        self._last_agent_utterance: str = ""
+        self._end_call_pending: bool = False
+        self._end_call_task: asyncio.Task[None] | None = None
+        self._transport = transport_norm
+        self._language = (language or "ko-KR").strip() or "ko-KR"
+        self._target_name = (target_name or "").strip()
+        self._sip_hangup_fn = sip_hangup_fn
+        self._session: Any | None = None
+        self._etiquette = EtiquetteGate(
+            lang=self._language,
+            post_farewell_wait_sec=post_farewell_wait_sec,
+        )
+        try:
+            ivr_mode_enum = IvrMode((ivr_mode or "auto").strip().lower())
+        except ValueError:
+            ivr_mode_enum = IvrMode.AUTO
+        self._ivr = IvrNavigator(
+            mode=ivr_mode_enum,
+            preset_digits=list(preset_digits or []),
+        )
+        self._hold = HoldDetector()
+        self._whispers = WhisperManager()
+        self._published_dtmf: list[tuple[int, str]] = []
+        self._initial_whisper_instruction = (whisper_instruction or "").strip()
+        if self._initial_whisper_instruction:
+            self._whispers.queue(call_id, self._initial_whisper_instruction)
         self._ensure_sms_result_listener()
+
+    @property
+    def transport(self) -> str:
+        return self._transport
+
+    @property
+    def etiquette_gate(self) -> EtiquetteGate:
+        return self._etiquette
+
+    @property
+    def ivr_navigator(self) -> IvrNavigator:
+        return self._ivr
+
+    @property
+    def hold_detector(self) -> HoldDetector:
+        return self._hold
+
+    @property
+    def whisper_manager(self) -> WhisperManager:
+        return self._whispers
+
+    def attach_session(self, session: Any) -> None:
+        self._session = session
+
+    def runtime_audit(self) -> dict[str, Any]:
+        """Snapshot IVR/etiquette/hold/whisper audit state for the call ledger."""
+        return {
+            "ivr_path": [step.model_dump() for step in self._ivr.path],
+            "etiquette_verified": self._etiquette.verified,
+            "etiquette_state": self._etiquette.state.value,
+            "remote_hangup": self._etiquette.remote_hangup,
+            "hold_events": list(self._hold.events),
+            "whisper_queue": [item.model_dump() for item in self._whispers.get_queue(self._call_id)],
+        }
+
+    def build_initial_whisper_note(self) -> str:
+        """Return the private system note for the initial whisper instruction (if any)."""
+        if not self._initial_whisper_instruction:
+            return ""
+        injected = self._whispers.inject_pending(self._call_id)
+        note = self._whispers.build_private_system_note(injected)
+        self._whispers.consume_injected(self._call_id)
+        return note
 
     def _ensure_sms_result_listener(self) -> None:
         if self._sms_listener_attached or self._ctx is None or self._ctx.room is None:
@@ -325,8 +522,23 @@ class PersonalCallAssistant(Agent):
             else:
                 return
             payload = _parse_json_dict(raw_str)
-            if payload.get("type") == "send_sms_result":
+            msg_type = payload.get("type")
+            if msg_type == "send_sms_result":
                 self.handle_sms_result(payload)
+            elif self._transport != "sip" or getattr(packet, "participant", None) is not None:
+                return
+            elif msg_type == "send_dtmf":
+                task = asyncio.create_task(self.handle_send_dtmf_packet(payload))
+                self._background_control_tasks.add(task)
+                task.add_done_callback(self._background_control_tasks.discard)
+            elif msg_type == "whisper_to_call":
+                task = asyncio.create_task(self.handle_whisper_packet(payload))
+                self._background_control_tasks.add(task)
+                task.add_done_callback(self._background_control_tasks.discard)
+            elif msg_type == "cancel_call":
+                task = asyncio.create_task(self.handle_cancel_call_packet(payload))
+                self._background_control_tasks.add(task)
+                task.add_done_callback(self._background_control_tasks.discard)
 
         room_on("data_received", _on_sms_data_received)
         self._sms_listener_attached = True
@@ -356,42 +568,336 @@ class PersonalCallAssistant(Agent):
         if self._prewarm_closed_event is not None and self._prewarm_closed_event.is_set():
             return
         async for frame in audio:
-            yield frame
+            if not self._hold.should_suppress_speech:
+                yield frame
+
+    def record_conversation_turn(self, speaker: str, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        if speaker == "caller":
+            self._last_agent_utterance = ""
+        elif speaker == "agent":
+            if self._end_call_pending and self._etiquette.verified:
+                return
+            self._last_agent_utterance = clean
+            self._etiquette.record_agent_turn(
+                self._last_agent_utterance,
+                playback_completed=False,
+            )
+
+    def _collect_agent_text(self, context: Any) -> str:
+        parts: list[str] = []
+        if self._last_agent_utterance:
+            parts.append(self._last_agent_utterance)
+        speech_handle = getattr(context, "speech_handle", None)
+        chat_items = getattr(speech_handle, "chat_items", None)
+        if chat_items is not None:
+            try:
+                for item in chat_items:
+                    role, txt = _extract_item_text(item)
+                    if role == "assistant" and txt:
+                        parts.append(txt)
+            except TypeError:
+                pass
+        return " ".join(parts)
+
+    async def _publish_control(self, payload: dict[str, Any]) -> bool:
+        if self._ctx is None or self._ctx.room is None:
+            return False
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            await self._ctx.room.local_participant.publish_data(
+                raw,
+                reliable=True,
+                topic="call-control",
+            )
+            return True
+        except Exception as exc:
+            logger.warning(
+                "[%s] Failed to publish %s data packet: %s",
+                self._call_id,
+                payload.get("type"),
+                exc,
+            )
+            return False
+
+    async def _publish_end_call(self, reason: str) -> None:
+        if self._prewarm_closed_event is not None and self._prewarm_closed_event.is_set():
+            return
+        await self._publish_control(
+            {"type": "end_call", "reason": reason, "call_id": self._call_id}
+        )
+
+    async def _maybe_sip_hangup(self, reason: str) -> None:
+        if self._transport != "sip" or self._sip_hangup_fn is None:
+            return
+        try:
+            await self._sip_hangup_fn(reason)
+        except Exception as exc:
+            logger.warning("[%s] SIP hangup hook failed: %s", self._call_id, type(exc).__name__)
+
+    async def _publish_dtmf(self, digit: str, *, reason: str = "ivr") -> int | None:
+        clean_digit = str(digit).strip()
+        try:
+            code = dtmf_code_for_digit(clean_digit)
+            if self._ctx is None or self._ctx.room is None:
+                raise RuntimeError("No DTMF connection")
+            await self._ctx.room.local_participant.publish_dtmf(code=code, digit=clean_digit)
+        except Exception as exc:
+            logger.warning("[%s] DTMF publish failed: %s", self._call_id, type(exc).__name__)
+            return None
+        self._published_dtmf.append((code, clean_digit))
+        await self._publish_control(
+            {
+                "type": "dtmf_sent",
+                "call_id": self._call_id,
+                "digit": clean_digit,
+                "code": code,
+                "reason": reason,
+            }
+        )
+        return code
+
+    async def handle_send_dtmf_packet(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pkt_call_id = str(payload.get("call_id") or "")
+        if self._call_id and pkt_call_id and pkt_call_id != self._call_id:
+            return {"type": "dtmf_ack", "ok": False, "error": "call_id_mismatch", "call_id": self._call_id}
+        if self._transport != "sip":
+            return {
+                "type": "dtmf_ack",
+                "ok": False,
+                "error": "dtmf_not_supported_on_android",
+                "call_id": self._call_id,
+            }
+        digit = str(payload.get("digit", "")).strip()
+        reason = str(payload.get("reason", "manual")).strip() or "manual"
+        try:
+            code = dtmf_code_for_digit(digit)
+        except ValueError as exc:
+            return {"type": "dtmf_ack", "ok": False, "error": str(exc), "call_id": self._call_id}
+        if await self._publish_dtmf(digit, reason=reason) is None:
+            return {"type": "dtmf_ack", "ok": False, "error": "dtmf_publish_failed", "call_id": self._call_id}
+        self._ivr.record_manual_digit(digit, reason=reason)
+        return {"type": "dtmf_ack", "ok": True, "call_id": self._call_id, "digit": digit, "code": code}
+
+    async def handle_whisper_packet(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pkt_call_id = str(payload.get("call_id") or "")
+        if self._call_id and pkt_call_id and pkt_call_id != self._call_id:
+            return {"type": "whisper_ack", "ok": False, "error": "call_id_mismatch", "call_id": self._call_id}
+        instruction = str(payload.get("instruction", "")).strip()
+        if not instruction:
+            return {
+                "type": "whisper_ack",
+                "ok": False,
+                "error": "missing_instruction",
+                "call_id": self._call_id,
+            }
+        item = self._whispers.queue(self._call_id, instruction)
+        injected = self._whispers.inject_pending(self._call_id)
+        note = self._whispers.build_private_system_note(injected)
+        generated = False
+        if note and self._session is not None:
+            gen = getattr(self._session, "generate_reply", None)
+            if callable(gen):
+                try:
+                    maybe = gen(instructions=note, tool_choice="none")
+                    if inspect.iscoroutine(maybe):
+                        await maybe
+                    generated = True
+                except Exception as exc:
+                    logger.warning("[%s] whisper generate_reply failed: %s", self._call_id, exc)
+        if generated:
+            self._whispers.consume_injected(self._call_id)
+        ack = {
+            "type": "whisper_ack",
+            "ok": True,
+            "call_id": self._call_id,
+            "whisper_id": item.id,
+            "status": item.status.value,
+            "injected": generated,
+        }
+        await self._publish_control(ack)
+        return ack
+
+    async def handle_cancel_call_packet(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pkt_call_id = str(payload.get("call_id") or "")
+        if self._call_id and pkt_call_id and pkt_call_id != self._call_id:
+            return {"type": "cancel_ack", "ok": False, "error": "call_id_mismatch", "call_id": self._call_id}
+        self.end_requested_reason = "cancelled_by_operator"
+        decision = self._etiquette.can_end_call(remote_hangup=True)
+        await self._publish_end_call("cancelled_by_operator")
+        await self._maybe_sip_hangup("cancelled_by_operator")
+        return {
+            "type": "cancel_ack",
+            "ok": True,
+            "call_id": self._call_id,
+            "cancelled": True,
+            "etiquette_state": decision.state.value,
+        }
+
+    def handle_remote_hangup(self) -> None:
+        self._etiquette.mark_remote_hangup()
+
+    def process_remote_speech(self, text: str) -> tuple[Any, Any]:
+        """Feed callee/IVR speech into HoldDetector and (SIP) IvrNavigator."""
+        clean = (text or "").strip()
+        timestamp_ms = int(time.monotonic() * 1000)
+        if not clean:
+            return self._hold.observe("", timestamp_ms=timestamp_ms), None
+        hold_tx = self._hold.observe(clean, timestamp_ms=timestamp_ms)
+        ivr_decision = None
+        if self._transport == "sip" and hold_tx.state != HoldState.ON_HOLD:
+            if (
+                self._ivr.mode == IvrMode.PRESET
+                or _looks_like_ivr_prompt(clean)
+                or self._ivr.is_retry_prompt(clean)
+            ):
+                ivr_decision = self._ivr.next_step(clean, timestamp_ms=timestamp_ms, record=False)
+        return hold_tx, ivr_decision
+
+    def handle_remote_speech(self, text: str) -> None:
+        hold_tx, ivr_decision = self.process_remote_speech(text)
+        if ivr_decision is not None and ivr_decision.digit:
+            async def _send_dtmf() -> None:
+                try:
+                    code = await self._publish_dtmf(ivr_decision.digit, reason=ivr_decision.reason)
+                    if code is not None and ivr_decision.step is not None:
+                        self._ivr.path.append(ivr_decision.step)
+                except Exception as exc:
+                    logger.warning("[%s] IVR send failed: %s", self._call_id, type(exc).__name__)
+
+            try:
+                task = asyncio.get_running_loop().create_task(_send_dtmf())
+            except RuntimeError:
+                return
+            self._background_control_tasks.add(task)
+            task.add_done_callback(self._background_control_tasks.discard)
 
     @function_tool
-    async def end_call(self, context: RunContext, reason: str) -> str:
-        """End the active phone call politely once the conversation is finished."""
-        self.end_requested_reason = reason
+    async def end_call(self, context: RunContext, reason: str) -> str | None:
+        """모든 용건이 끝나고 상대방에게 '감사합니다.' 끝인사를 한 뒤 통화를 종료합니다."""
+        if self._end_call_pending:
+            return None
+        self._end_call_pending = True
+        if self._etiquette.remote_hangup:
+            self.end_requested_reason = reason
+            await self._publish_end_call(reason)
+            await self._maybe_sip_hangup(reason)
+            return "통화를 종료했습니다."
+        playout_ok = False
         wait_fn = getattr(context, "wait_for_playout", None)
         if callable(wait_fn):
             try:
                 maybe_coro = wait_fn()
                 if inspect.isawaitable(maybe_coro):
                     await asyncio.wait_for(maybe_coro, timeout=10.0)
+                playout_ok = True
             except asyncio.TimeoutError:
                 logger.warning("[%s] end_call wait_for_playout timed out after 10.0s", self._call_id)
             except Exception as exc:
                 logger.warning("[%s] end_call wait_for_playout failed: %s", self._call_id, exc)
-        if self._end_call_drain_sec > 0:
-            await asyncio.sleep(self._end_call_drain_sec)
-        if self._ctx is not None and self._ctx.room is not None:
-            payload = json.dumps(
-                {"type": "end_call", "reason": reason, "call_id": self._call_id},
-                ensure_ascii=False,
-            ).encode("utf-8")
+
+        session = getattr(context, "session", None)
+        gen_reply = getattr(session, "generate_reply", None)
+        gate_decision = None
+        needs_farewell = False
+        if session is not None:
+            agent_text = self._last_agent_utterance or self._collect_agent_text(context)
+            gate_decision = self._etiquette.can_end_call(
+                last_agent_turn=agent_text,
+                playback_completed=playout_ok,
+                remote_hangup=self._etiquette.remote_hangup,
+            )
+            needs_farewell = not gate_decision.allowed
+            if needs_farewell and not callable(gen_reply):
+                self._end_call_pending = False
+                return None
+
+        if needs_farewell and session is not None and callable(gen_reply):
+            _set_audio_input_enabled(session, False)
+            farewell = "감사합니다." if self._etiquette.policy.lang == "ko-KR" else self._etiquette.policy.default_farewell
             try:
-                await self._ctx.room.local_participant.publish_data(
-                    payload,
-                    reliable=True,
-                    topic="call-control",
+                farewell_handle = gen_reply(
+                    instructions=f"Say only this farewell verbatim: {farewell}",
+                    tool_choice="none",
                 )
             except Exception as exc:
-                logger.warning("Failed to publish end_call data packet: %s", exc)
+                logger.warning(
+                    "[%s] Failed to trigger farewell reply before end_call: %s",
+                    self._call_id,
+                    exc,
+                )
+                self._end_call_pending = False
+                _set_audio_input_enabled(session, True)
+                return None
+            else:
+                self._etiquette.record_agent_turn(farewell, playback_completed=False)
+
+                async def _wait_farewell_and_hangup() -> None:
+                    try:
+                        wait_farewell = getattr(farewell_handle, "wait_for_playout", None)
+                        if callable(wait_farewell):
+                            maybe = wait_farewell()
+                            if inspect.isawaitable(maybe):
+                                await asyncio.wait_for(maybe, timeout=FAREWELL_SPEECH_TIMEOUT_SEC)
+                        elif inspect.isawaitable(farewell_handle):
+                            await asyncio.wait_for(farewell_handle, timeout=FAREWELL_SPEECH_TIMEOUT_SEC)
+                        else:
+                            raise RuntimeError("No farewell playout handle")
+                        if getattr(farewell_handle, "interrupted", False):
+                            raise RuntimeError("Interrupted farewell")
+                        items = getattr(farewell_handle, "chat_items", None)
+                        if items is not None:
+                            spoken = [
+                                text for role, text in map(_extract_item_text, items)
+                                if role == "assistant" and text
+                            ]
+                            self._etiquette.record_agent_turn(
+                                spoken[-1] if spoken else "", playback_completed=True,
+                            )
+                        else:
+                            self._etiquette.mark_playback_completed()
+                        if not self._etiquette.verified:
+                            raise RuntimeError("Farewell phrase missing")
+                    except Exception as exc:
+                        logger.warning("[%s] farewell not verified: %s", self._call_id, type(exc).__name__)
+                        self._end_call_pending = False
+                        _set_audio_input_enabled(session, True)
+                        return
+                    post_wait = self._etiquette.post_farewell_wait_sec
+                    if post_wait > 0:
+                        await asyncio.sleep(post_wait)
+                    if self._end_call_drain_sec > 0:
+                        await asyncio.sleep(self._end_call_drain_sec)
+                    self.end_requested_reason = reason
+                    await self._publish_end_call(reason)
+                    await self._maybe_sip_hangup(reason)
+
+                self._end_call_task = asyncio.create_task(_wait_farewell_and_hangup())
+                return None
+
+        wait_sec = 0.0
+        if gate_decision is not None and gate_decision.allowed:
+            wait_sec = gate_decision.wait_sec
+        if session is not None:
+            _set_audio_input_enabled(session, False)
+        if wait_sec > 0:
+            await asyncio.sleep(wait_sec)
+        if self._end_call_drain_sec > 0:
+            await asyncio.sleep(self._end_call_drain_sec)
+        self.end_requested_reason = reason
+        await self._publish_end_call(reason)
+        await self._maybe_sip_hangup(reason)
+        if session is None:
+            self._end_call_pending = False
         return "통화를 종료했습니다."
 
     @function_tool
     async def send_sms_to_caller(self, context: RunContext, message: str) -> str:
         """상대방이 요청할 때만 현재 통화 번호로 안내 문자를 보냅니다."""
+        if self._transport == "sip":
+            return "SMS는 Android 통화에서만 지원됩니다."
         clean = (message or "").strip()
         if not clean:
             return "보낼 문자 내용이 비어 있습니다."
@@ -445,7 +951,7 @@ class PersonalCallAssistant(Agent):
 
 
 class CallAssistant(PersonalCallAssistant):
-    """LiveKit Voice Agent for Android inbound/outbound phone calls."""
+    """LiveKit Voice Agent for organization inbound/outbound phone calls."""
 
     def __init__(
         self,
@@ -453,12 +959,20 @@ class CallAssistant(PersonalCallAssistant):
         instructions: str,
         ctx: JobContext | None = None,
         call_id: str = "",
-        end_call_drain_sec: float = 0.8,
+        end_call_drain_sec: float = 1.2,
         sms_result_timeout_sec: float = SEND_SMS_RESULT_TIMEOUT_SEC,
         prewarm_release_event: asyncio.Event | None = None,
         prewarm_closed_event: asyncio.Event | None = None,
         booking_client: BookingClient | None = None,
         booking_url: str = "https://example.com/booking",
+        transport: str = "android",
+        language: str = "ko-KR",
+        target_name: str = "",
+        ivr_mode: str = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
+        sip_hangup_fn: Callable[[str], Awaitable[None]] | None = None,
+        post_farewell_wait_sec: float | None = None,
     ) -> None:
         super().__init__(
             instructions=instructions,
@@ -468,6 +982,14 @@ class CallAssistant(PersonalCallAssistant):
             sms_result_timeout_sec=sms_result_timeout_sec,
             prewarm_release_event=prewarm_release_event,
             prewarm_closed_event=prewarm_closed_event,
+            transport=transport,
+            language=language,
+            target_name=target_name,
+            ivr_mode=ivr_mode,
+            preset_digits=preset_digits,
+            whisper_instruction=whisper_instruction,
+            sip_hangup_fn=sip_hangup_fn,
+            post_farewell_wait_sec=post_farewell_wait_sec,
         )
         self._booking_client = booking_client
         self._booking_url = (booking_url or "https://example.com/booking").strip()
@@ -503,9 +1025,19 @@ class CallAssistant(PersonalCallAssistant):
         )
 
 
-def build_voice_session(config: AppConfig, *, preloaded_vad: Any | None = None) -> AgentSession:
-    """Create a LiveKit Agents v1.x AgentSession from AppConfig."""
+def build_voice_session(
+    config: AppConfig,
+    *,
+    preloaded_vad: Any | None = None,
+    language: str | None = None,
+) -> AgentSession:
+    """Create a LiveKit Agents v1.x AgentSession from AppConfig.
+
+    `language` (e.g. `ko-KR`, `ja-JP`, `en-US`) overrides the transcription/STT language
+    while keeping `openai/gpt-realtime-2.1` + `gpt-4o-mini-transcribe` as the model.
+    """
     vp = config.voice_pipeline
+    language_override = transcription_language_for(language) if language else ""
 
     if vp.mode == "realtime":
         rt_kwargs: dict[str, Any] = {
@@ -528,7 +1060,7 @@ def build_voice_session(config: AppConfig, *, preloaded_vad: Any | None = None) 
             transcription_model = vp.realtime.transcription_model.strip()
             if transcription_model:
                 transcription_kwargs: dict[str, Any] = {"model": transcription_model}
-                transcription_lang = vp.realtime.transcription_language.strip()
+                transcription_lang = language_override or vp.realtime.transcription_language.strip()
                 if transcription_lang:
                     transcription_kwargs["language"] = transcription_lang
                 rt_kwargs["input_audio_transcription"] = AudioTranscription(**transcription_kwargs)
@@ -539,11 +1071,12 @@ def build_voice_session(config: AppConfig, *, preloaded_vad: Any | None = None) 
         )
 
     # TTS
+    tts_language = language_override or vp.tts.language
     voice_id = vp.tts.voice_id or os.getenv("CARTESIA_VOICE_ID", "")
     if vp.tts.provider == "cartesia":
         tts_kwargs: dict[str, Any] = {
             "model": vp.tts.model,
-            "language": vp.tts.language,
+            "language": tts_language,
             "sample_rate": 16000,
         }
         if voice_id:
@@ -555,7 +1088,7 @@ def build_voice_session(config: AppConfig, *, preloaded_vad: Any | None = None) 
         model_id = vp.tts.model if "/" in vp.tts.model else f"cartesia/{vp.tts.model}"
         inf_tts_kwargs: dict[str, Any] = {
             "model": model_id,
-            "language": vp.tts.language,
+            "language": tts_language,
             "sample_rate": 16000,
         }
         if voice_id:
@@ -563,16 +1096,17 @@ def build_voice_session(config: AppConfig, *, preloaded_vad: Any | None = None) 
         tts_component = inference.TTS(**inf_tts_kwargs)
 
     # STT
+    stt_language = language_override or vp.stt.language
     if vp.stt.provider == "cartesia":
         stt_component: Any = cartesia.STT(
             model=vp.stt.model,
-            language=vp.stt.language,
+            language=stt_language,
             sample_rate=16000,
         )
     else:
         inf_stt_kwargs: dict[str, Any] = {
             "model": vp.stt.model,
-            "language": vp.stt.language,
+            "language": stt_language,
             "sample_rate": 16000,
         }
         if "deepgram" in vp.stt.model.lower():
@@ -652,6 +1186,8 @@ class CallSessionLifecycle:
         store: CallStore,
         secondary_notifier: Any,
         activated: bool = True,
+        assistant: Any | None = None,
+        publish_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     ) -> None:
         self.call_id = call_id
         self.direction = direction
@@ -659,6 +1195,8 @@ class CallSessionLifecycle:
         self.contact_name = contact_name
         self.purpose = purpose
         self.metadata = metadata
+        self.assistant = assistant
+        self.publish_event = publish_event
         self.started_at_iso = started_at_iso
         self.started_mono = started_mono
         self.cfg = cfg
@@ -778,20 +1316,21 @@ class CallSessionLifecycle:
         else:
             logger.debug("[%s] metrics %s: %s", self.call_id, mtype, m)
 
-    def on_conversation_item_added(self, ev: Any) -> None:
+    def on_conversation_item_added(self, ev: Any) -> tuple[str, str] | None:
         if not self.activated:
-            return
+            return None
         item = getattr(ev, "item", None)
         if item is None:
-            return
+            return None
         role, text = _extract_item_text(item)
         if not text:
-            return
+            return None
         speaker = "caller" if role == "user" else ("agent" if role == "assistant" else "system")
         logger.info("[%s] %s: %s", self.call_id, speaker, text)
         turn = TranscriptTurn(call_id=self.call_id, speaker=speaker, text=text)
         self.turns.append(turn)
         self.spawn(self.store.append_turn(turn))
+        return speaker, text
 
     def on_session_close(self, ev: Any) -> None:
         if self.finalized:
@@ -831,16 +1370,77 @@ class CallSessionLifecycle:
             )
             intake, follow_up_needed = extract_intake_fields(self.metadata, self.turns)
 
+            transport = str(self.metadata.get("transport") or "android")
+            language = str(self.metadata.get("language") or "")
+            target_name = str(self.metadata.get("target_name") or "")
+            audit: dict[str, Any] = {}
+            if self.assistant is not None and hasattr(self.assistant, "runtime_audit"):
+                try:
+                    audit = self.assistant.runtime_audit()
+                except Exception:
+                    audit = {}
+            ivr_path = list(audit.get("ivr_path") or [])
+            etiquette_verified = audit.get("etiquette_verified")
+            remote_hangup = bool(audit.get("remote_hangup") or False)
+
+            evidence_lang = language or "ko-KR"
+            evidence_turns = turns_from_call_records(self.turns, default_lang=evidence_lang)
+            if transport == "sip":
+                existing = await self.store.get_call(self.call_id)
+                if existing is None or existing.status != "active":
+                    return
+            sip_status = 200 if transport == "sip" else None
+            extraction = extract_evidence(
+                evidence_turns,
+                caller_lang=evidence_lang,
+                sip_status=sip_status,
+            )
+
+            final_status = {
+                "cancelled_by_operator": "canceled",
+                "canceled": "canceled",
+                "inbound_time_limit": "timed_out",
+                "max_duration_timeout": "timed_out",
+            }.get(reason, "completed")
+            result_status = "uncertain" if final_status == "canceled" else extraction.status.value
             await self.store.update_call(
                 self.call_id,
-                status="completed",
+                status=final_status,
                 ended_at=ended_at_iso,
                 duration_sec=duration_sec,
                 summary=summary,
                 followup_action=followup,
                 intake_fields=intake.model_dump(mode="json"),
                 follow_up_needed=follow_up_needed,
+                transport=transport,
+                language=language,
+                target_name=target_name,
+                result_status=result_status,
+                evidence_quote=extraction.evidence_quote,
+                ivr_path=ivr_path,
+                sip_status=sip_status,
+                etiquette_verified=etiquette_verified,
+                remote_hangup=remote_hangup,
             )
+            if self.publish_event is not None:
+                try:
+                    await self.publish_event(
+                        {
+                            "type": "call_result",
+                            "call_id": self.call_id,
+                            "transport": transport,
+                            "language": language,
+                            "status": final_status,
+                            "result_status": result_status,
+                            "evidence_quote": extraction.evidence_quote,
+                            "ivr_path": ivr_path,
+                            "sip_status": sip_status,
+                            "etiquette_verified": etiquette_verified,
+                            "remote_hangup": remote_hangup,
+                        }
+                    )
+                except Exception as exc:
+                    logger.debug("[%s] call_result publish failed: %s", self.call_id, exc)
             payload = CallSummaryPayload(
                 call_id=self.call_id,
                 direction=self.direction,
@@ -937,6 +1537,9 @@ async def _ensure_call_record(
     purpose: str,
     context_text: str,
     room_name: str,
+    transport: str = "android",
+    language: str = "",
+    target_name: str = "",
 ) -> str:
     existing = await store.get_call(call_id)
     if existing is not None:
@@ -953,6 +1556,9 @@ async def _ensure_call_record(
             status="active",
             started_at=started_at_iso,
             room_name=room_name,
+            transport=transport,
+            language=language,
+            target_name=target_name,
         )
     )
     return started_at_iso
@@ -1018,8 +1624,67 @@ async def call_agent_session(ctx: JobContext) -> None:
 
     await ctx.connect()
 
-    raw_meta = ctx.job.metadata or ctx.room.metadata or "{}"
-    metadata = _parse_json_dict(raw_meta)
+    metadata = _parse_json_dict(ctx.room.metadata or "{}")
+    metadata.update(pre_metadata)
+
+    transport = str(metadata.get("transport") or "android").strip().lower()
+    language = str(metadata.get("language") or "").strip()
+    target_name = str(metadata.get("target_name") or "").strip()
+    ivr_mode = str(metadata.get("ivr_mode") or "auto").strip().lower()
+    raw_preset_digits = metadata.get("preset_digits")
+    preset_digits = (
+        [str(d) for d in raw_preset_digits]
+        if isinstance(raw_preset_digits, list)
+        else []
+    )
+    whisper_instruction = str(metadata.get("whisper_instruction") or "").strip()
+
+    if metadata.get("direction") != "outbound":
+        remote_participants = getattr(ctx.room, "remote_participants", None) or {}
+        participants = (
+            remote_participants.values() if hasattr(remote_participants, "values") else []
+        )
+        sip_hit = None
+        for participant in participants:
+            result = evaluate_inbound_sip_participant(cfg, participant)
+            if result.get("is_sip"):
+                sip_hit = result
+                break
+        if sip_hit is None and (transport == "sip" or "direction" not in metadata):
+            from livekit import rtc
+
+            try:
+                participant = await asyncio.wait_for(
+                    ctx.wait_for_participant(kind=rtc.ParticipantKind.PARTICIPANT_KIND_SIP),
+                    timeout=15,
+                )
+            except asyncio.TimeoutError:
+                return
+            sip_hit = evaluate_inbound_sip_participant(cfg, participant)
+        if sip_hit is not None:
+            if not sip_hit.get("allowed"):
+                logger.info(
+                    "[%s] Inbound SIP participant rejected (%s)",
+                    ctx.room.name,
+                    sip_hit.get("policy_reason"),
+                )
+                delete_room = getattr(ctx, "delete_room", None)
+                if callable(delete_room):
+                    try:
+                        maybe = delete_room(ctx.room.name)
+                        if inspect.isawaitable(maybe):
+                            await maybe
+                    except Exception:
+                        pass
+                return
+            metadata["direction"] = "inbound"
+            metadata["transport"] = "sip"
+            metadata["caller_number"] = sip_hit.get("caller") or metadata.get(
+                "caller_number", ""
+            )
+            metadata["language"] = sip_hit.get("language") or metadata.get("language", "")
+            transport = "sip"
+            language = str(metadata.get("language") or "")
 
     persona_data = metadata.get("persona_config")
     persona = PersonaConfig.model_validate(persona_data) if isinstance(persona_data, dict) else cfg.persona
@@ -1047,6 +1712,25 @@ async def call_agent_session(ctx: JobContext) -> None:
 
     store = CallStore(cfg.gateway.db_path)
     await store.initialize()
+    if transport == "sip" and direction == "outbound":
+        # Dispatch starts before dialing. The gateway records active only after answer.
+        deadline = time.monotonic() + 135
+        while not prewarm_closed_event.is_set() and time.monotonic() < deadline:
+            leg = await store.get_call(call_id)
+            if leg is None or leg.status != "dialing":
+                if (
+                    leg and leg.transport == "sip" and leg.direction == "outbound"
+                    and leg.status == "active" and leg.sip_status == 200
+                    and leg.remote_number == remote_number
+                    and PreDialGuard().check(remote_number, dry_run=True).allowed
+                ):
+                    break
+                await store.close()
+                return
+            await asyncio.sleep(0.1)
+        else:
+            await store.close()
+            return
     if is_prewarm:
         existing = await store.get_call(call_id)
         started_at_iso = existing.started_at if existing is not None else utc_now_iso()
@@ -1060,9 +1744,21 @@ async def call_agent_session(ctx: JobContext) -> None:
             purpose=purpose,
             context_text=context_text,
             room_name=ctx.room.name,
+            transport=transport,
+            language=language,
+            target_name=target_name,
         )
 
     secondary_notifier = build_notifier(cfg.notifier, include_admin_webhook=False)
+
+    async def _publish_lifecycle_event(payload: dict[str, Any]) -> None:
+        raw_payload = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        await ctx.room.local_participant.publish_data(
+            raw_payload,
+            reliable=True,
+            topic="call-control",
+        )
+
     lifecycle = CallSessionLifecycle(
         call_id=call_id,
         direction=direction,
@@ -1076,34 +1772,87 @@ async def call_agent_session(ctx: JobContext) -> None:
         store=store,
         secondary_notifier=secondary_notifier,
         activated=not is_prewarm,
+        publish_event=_publish_lifecycle_event,
     )
 
     instructions = build_system_instructions(metadata, persona, personal_persona=personal_persona)
     booking_client: BookingClient | None = None
     assistant: PersonalCallAssistant
+
+    async def _sip_hangup(reason: str) -> None:
+        try:
+            await lifecycle.finalize(reason)
+        except Exception as exc:
+            logger.warning("[%s] SIP finalize failed: %s", call_id, type(exc).__name__)
+        delete_room = getattr(ctx, "delete_room", None)
+        if callable(delete_room):
+            try:
+                maybe = delete_room(ctx.room.name)
+                if inspect.isawaitable(maybe):
+                    await maybe
+            except Exception as exc:
+                logger.warning("[%s] SIP delete_room failed: %s", call_id, type(exc).__name__)
+        disconnect = getattr(ctx.room, "disconnect", None)
+        if callable(disconnect):
+            try:
+                maybe = disconnect()
+                if inspect.isawaitable(maybe):
+                    await maybe
+            except Exception:
+                pass
+
+    assistant_kwargs: dict[str, Any] = {
+        "instructions": instructions,
+        "ctx": ctx,
+        "call_id": call_id,
+        "prewarm_release_event": prewarm_release_event,
+        "prewarm_closed_event": prewarm_closed_event,
+        "transport": transport,
+        "language": language or "ko-KR",
+        "target_name": target_name,
+        "ivr_mode": ivr_mode,
+        "preset_digits": preset_digits,
+        "whisper_instruction": whisper_instruction,
+        "sip_hangup_fn": _sip_hangup if transport == "sip" else None,
+    }
     if persona_mode == "personal":
-        assistant = PersonalCallAssistant(
-            instructions=instructions,
-            ctx=ctx,
-            call_id=call_id,
-            prewarm_release_event=prewarm_release_event,
-            prewarm_closed_event=prewarm_closed_event,
-        )
+        assistant = PersonalCallAssistant(**assistant_kwargs)
     else:
         booking_client = BookingClient(cfg.booking_api)
         assistant = CallAssistant(
-            instructions=instructions,
-            ctx=ctx,
-            call_id=call_id,
-            prewarm_release_event=prewarm_release_event,
-            prewarm_closed_event=prewarm_closed_event,
+            **assistant_kwargs,
             booking_client=booking_client,
             booking_url=persona.booking_url,
         )
+    lifecycle.assistant = assistant
     proc = getattr(ctx, "proc", None)
     userdata = getattr(proc, "userdata", None) if proc is not None else None
     preloaded_vad = userdata.get("vad") if isinstance(userdata, dict) else None
-    session = build_voice_session(cfg, preloaded_vad=preloaded_vad)
+    session = build_voice_session(cfg, preloaded_vad=preloaded_vad, language=language or None)
+    assistant.attach_session(session)
+    if transport == "sip":
+        if direction == "inbound":
+            async def _inbound_timeout() -> None:
+                await asyncio.sleep(cfg.inbound.max_call_duration_sec)
+                await _sip_hangup("inbound_time_limit")
+
+            inbound_timer = asyncio.create_task(_inbound_timeout())
+
+            async def _cancel_inbound_timer(_reason: Any = None) -> None:
+                inbound_timer.cancel()
+
+            ctx.add_shutdown_callback(_cancel_inbound_timer)
+
+        room_on = getattr(ctx.room, "on", None)
+        if callable(room_on):
+            def _on_sip_participant_disconnected(participant: Any) -> None:
+                if is_sip_participant(participant) and not assistant.end_requested_reason:
+                    assistant.handle_remote_hangup()
+
+            try:
+                room_on("participant_disconnected", _on_sip_participant_disconnected)
+            except Exception as exc:
+                logger.debug("[%s] participant_disconnected hook failed: %s", call_id, exc)
 
     async def _send_flush_uplink() -> None:
         try:
@@ -1122,7 +1871,12 @@ async def call_agent_session(ctx: JobContext) -> None:
 
     @session.on("conversation_item_added")
     def _on_conversation_item_added(ev: Any) -> None:
-        lifecycle.on_conversation_item_added(ev)
+        recorded = lifecycle.on_conversation_item_added(ev)
+        if recorded is not None:
+            speaker, text = recorded
+            assistant.record_conversation_turn(speaker, text)
+            if transport == "sip" and speaker == "caller":
+                assistant.handle_remote_speech(text)
 
     @session.on("metrics_collected")
     def _on_metrics_collected(ev: Any) -> None:
@@ -1151,7 +1905,7 @@ async def call_agent_session(ctx: JobContext) -> None:
         room_options=room_io.RoomOptions(close_on_disconnect=True),
     )
 
-    reply_kwargs: dict[str, Any] = {}
+    reply_kwargs: dict[str, Any] = {"tool_choice": "none"}
     if cfg.voice_pipeline.mode == "pipeline":
         reply_kwargs["allow_interruptions"] = False
 
@@ -1162,6 +1916,14 @@ async def call_agent_session(ctx: JobContext) -> None:
         caller_identity=caller_identity,
         personal_persona=personal_persona,
     )
+    if transcription_language_for(language) != "ko":
+        greeting_instructions = (
+            f"Speak only in {language}. Greet briefly and "
+            + ("state the call purpose." if direction == "outbound" else "ask how you can help.")
+        )
+    whisper_note = assistant.build_initial_whisper_note()
+    if whisper_note:
+        greeting_instructions = f"{greeting_instructions}\n{whisper_note}"
     reply_awaitable: Any = None
     if is_prewarm and cfg.voice_pipeline.mode == "realtime" and not prewarm_closed_event.is_set():
         reply_awaitable = session.generate_reply(
@@ -1227,6 +1989,9 @@ async def call_agent_session(ctx: JobContext) -> None:
                 purpose=purpose,
                 context_text=context_text,
                 room_name=ctx.room.name,
+                transport=transport,
+                language=language,
+                target_name=target_name,
             )
         await reply_awaitable
         reply_awaitable = None
