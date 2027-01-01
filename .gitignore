@@ -37,3 +37,6 @@ android-bridge/build/
 
 # OS & Editor
 .DS_Store
+
+# Runtime SIP and LiveKit credentials
+*.env

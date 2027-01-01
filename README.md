@@ -4,16 +4,29 @@
 
 <img src="docs/assets/logo.svg" alt="Android Call Agent 로고" width="72">
 
-**별도 VoIP SIP 트렁크 없이, 루팅된 삼성 Android(12~14, Magisk) 단말을 전용 전화·문자 브리지로 사용하는 오픈소스 한국어 AI 통화·문자 에이전트 스타터(`v1.1`)입니다.**
+**국내 Android SIM과 해외 SIP로 AI 전화를 걸고, 국내 문자와 채팅+ 수신에 응대합니다.**
 
 PC, Mac 또는 Linux / Proxmox LXC 서버에서 **LiveKit Agents + OpenAI Realtime / Cartesia Pipeline + WebRTC AEC3**로 양방향 AI 전화 응대와 **한국 통신망 SMS / LMS / 삼성 채팅+(RCS)** 자동 응대를 수행합니다. 병원·의원, 법률·세무 사무소, 고객센터, 예약제 매장 등 업종에 맞게 `config.yaml`의 `persona` 섹션만 수정해 바로 운영할 수 있습니다. (Galaxy Z Flip 4 실기기 검증 완료, MIT License)
 
 - **USB 케이블 불필요 (무선 Wi-Fi LAN 기본):** 상시 운영은 공유기 Wi-Fi 고정 IP + `64`자 hex 공유 토큰(`Authorization: Bearer` · 오디오 TCP `CTRL_AUTH 0x08`) + Magisk 부팅 자동기동(`auto_adb_forward: false`)으로 USB와 ADB 없이 동작합니다. 초기 1회 배포도 Android 12~14 **무선 디버깅(`adb pair` / `adb connect`)**으로 진행할 수 있으며, USB loopback(`127.0.0.1`)은 로컬 임시 테스트용 선택 사항입니다.
 - **기본 수·발신 차단 (`disabled`) + 발신 안전 가드레일:** 초기 상태에서는 `inbound.mode`, `outbound.mode`, `sms.inbound_reply_mode`가 모두 `disabled`입니다. `whitelist`로 본인 번호부터 검증한 뒤 전환하세요. 발신 시에는 긴급전화(`112`, `119`, `911`, `110`, `1339`), 유료번호(`060`), 8자리 미만 단축번호를 정책과 무관하게 하드 차단하며 `dry_run=True` 사전 검증과 시간당 발신 상한(`max_calls_per_hour: 10`)을 적용합니다.
 - **한국 통신망 특화 문자 브리지:** `80`바이트(EUC-KR)·`68`자 이하 단문은 SMS로, 초과는 순수 Java OMA-TS-MMS-ENC v1.2 `M-Send.req` 단일 PDU(`MmsPduBuilder.java`)로 변환해 장문 LMS `1`건으로 전송합니다. 수신은 SMS · 삼성 채팅+(RCS) · MMS `3`채널을 폴링합니다.
-- **로컬 SQLite 원장 + 원격 Streamable HTTP MCP (`v1.1`):** 통화 메타데이터, 대화 전문, 문자 이력, 웹훅 상태는 로컬 `data/calls.db`에 기록되며, `call-agent mcp`가 로컬 `stdio`와 원격 `streamable-http`(`/mcp`, `:18781`, Bearer + `allowed_hosts`) 양쪽에서 도구 `13`종과 `personal`/`organization` 발신 프로필을 제공합니다.
+- **로컬 SQLite 원장 + 원격 Streamable HTTP MCP:** 통화 메타데이터, 대화 전문, 문자 이력, 웹훅 상태는 로컬 `data/calls.db`에 기록되며, `call-agent mcp`가 로컬 `stdio`와 원격 `streamable-http`(`/mcp`, `:18781`, Bearer + `allowed_hosts`) 양쪽에서 도구 `19`종과 `personal`/`organization` 발신 프로필을 제공합니다.
 
-> **`v1.1` 포함 기능:** `13`종 MCP 도구(`get_outbound_policy` · `set_outbound_policy` 추가), `stdio` + 원격 Streamable HTTP(`/mcp`, `:18781`) 서버, `personal` vs `organization` 발신 프로필(`make_call` 기본값 `persona_mode="personal"`, `dry_run` 지원), 발신 안전 가드레일(긴급/`060`/단축번호 하드 차단 + 시간당 제한), `deploy/call-agent-mcp.service` · `deploy/caddy-mcp.example.caddy`가 포함되어 있습니다.
+## 국내·해외 발신 경로
+
+`call-agent` 워커 하나와 게이트웨이 하나가 두 발신 경로를 처리합니다. 통화 이력은 같은 SQLite DB에 저장하며 MCP 서버 하나에서 19종 도구를 제공합니다.
+
+| `transport=auto` 입력 | 발신 경로 |
+|---|---|
+| 국내 번호(`010`, `1588-XXXX`, `+82`) | `android` · Android SIM 브리지 |
+| 한국 외 E.164 번호(`+1`, `+81` 등) | `sip` · LiveKit Cloud의 `CreateSIPParticipant`와 Twilio Elastic SIP 트렁크 |
+
+**해외 SIP 전용 운영에는 Android 기기와 루팅이 필요 없습니다.** `bridge.auto_adb_forward: false`로 설정해 ADB 실행을 끄세요. 기본값은 `outbound.mode: disabled`, `sip.enabled: false`, `sip.dry_run: true`입니다. SIP의 모의 발신 설정은 Android 발신에 적용되지 않습니다.
+
+국내 수신 감지·수락·거절과 발신 제어는 기본 전화 앱(`InCallService`)이나 ADB shell(`uid 2000`)로 비루팅 구현이 가능합니다. 권한과 기종에 따라 동작이 달라집니다. 이 저장소의 디지털 양방향 통화 음성(RX `VOICE_DOWNLINK`/`VOICE_CALL`, TX `VOICE_TX`/삼성 DSP), 삼성 채팅+ 수신, 재부팅 후 24시간 무인 복구는 Magisk `uid 0` 브리지 기준입니다. 비루팅 실통화는 검증하지 않았습니다.
+
+`PreDialGuard`가 발신을 검사하고 `IvrNavigator`가 ARS 메뉴를 처리합니다. `HoldDetector`는 대기를 감지하고 `EtiquetteGate`는 끝인사를 확인합니다. EvidenceExtractor(`extract_evidence`)는 근거가 부족하면 확정 응답을 내지 않습니다(fail-closed). [voice-inquiry-mcp의 MIT 출처와 라이선스](THIRD_PARTY_NOTICES.md)를 참고하세요.
 
 **바로가기** · [소개 페이지 (한국어 · English)](https://chris-chai-minjae.github.io/android-call-agent/) · [설치·운영 가이드](https://chris-chai-minjae.github.io/android-call-agent/guide.html) · [상세 매뉴얼](MANUAL.md) · [MIT License](LICENSE)
 
@@ -42,11 +55,11 @@ PC, Mac 또는 Linux / Proxmox LXC 서버에서 **LiveKit Agents + OpenAI Realti
 - 설정 파일마다 분리하는 항목: **`bridge.host`**(각 폰 Wi-Fi IP), **`gateway.port`**(예: `18780`, `18781`), **`gateway.agent_name`**, **`gateway.db_path`**, **`persona`**
 
 ```bash
-# 폰 #1 (예: 사무실 상담 — bridge.host: 192.168.0.101, gateway.port: 18780)
+# 폰 #1 (예: 사무실 상담 — bridge.host: 192.0.2.101, gateway.port: 18780)
 uv run call-agent --config phone1.yaml agent --mode start
 uv run call-agent --config phone1.yaml gateway
 
-# 폰 #2 (예: 예약·취소 — bridge.host: 192.168.0.102, gateway.port: 18781)
+# 폰 #2 (예: 예약·취소 — bridge.host: 192.0.2.102, gateway.port: 18781)
 uv run call-agent --config phone2.yaml agent --mode start
 uv run call-agent --config phone2.yaml gateway
 ```
@@ -62,11 +75,11 @@ uv run call-agent --config phone2.yaml gateway
 | **Samsung Android Bridge** (`app_process64`) | `/data/local/tmp/flip4-bridge.dex`<br>`:18765` HTTP/WS · `:18766` TCP | `TelecomController`, `TelephonyAudioEngine`(`TYPE_TELEPHONY` Rx/Tx, `translation_tx_mute`), `SmsController` + `MmsPduBuilder` 실행 |
 | **Python CallGateway** (`call-agent gateway`) | `127.0.0.1:18780` HTTP API<br>`data/calls.db` (SQLite) | Wi-Fi LAN + 토큰 인증 (선택: USB ADB forward), WebRTC AEC3(10ms 16kHz), 수신 정책 필터, LiveKit 룸/디스패치, `SmsResponder` |
 | **LiveKit AgentWorker** (`call-agent agent`) | LiveKit WebRTC + DataChannel (`call-control`) | `realtime`(`openai/gpt-realtime-2.1`) 또는 `pipeline`(STT+LLM+TTS+Silero VAD), `end_call` · `send_sms_to_caller` · `check_consultation_availability`, `admin_webhook` |
-| **MCP Server** (`call-agent mcp`) | `stdio` 또는 HTTP `127.0.0.1:18781/mcp` (`/healthz`) | 통화·발신/수신 정책·문자 제어 도구 `13`종 노출 (`personal`/`organization` · `dry_run`, Bearer + `allowed_hosts`) |
+| **MCP Server** (`call-agent mcp`) | `stdio` 또는 HTTP `127.0.0.1:18781/mcp` (`/healthz`) | 통화·발신/수신 정책·문자 제어 도구 `19`종 노출 (`personal`/`organization` · `dry_run`, Bearer + `allowed_hosts`) |
 
 ---
 
-## 2. 5분 빠른 시작 (USB 없이 무선 지원)
+## 2. Android SIM · 5분 빠른 시작 (USB 없이 무선 지원)
 
 ### 사전 준비물
 - **단말:** 루팅된 삼성 Android 12~14 기기 (개발자 옵션 **무선 디버깅 ON** · 선택: USB 디버깅 · Magisk `su` 권한 허용 · VoLTE 개통 유심 · Galaxy Z Flip 4 검증)
@@ -143,7 +156,7 @@ uv run call-agent calls --limit 10
 
 ---
 
-## 5. 음성 파이프라인 & MCP 도구 (`13`종, `stdio` + Streamable HTTP)
+## 5. 음성 파이프라인 & MCP 도구 (`19`종, `stdio` + Streamable HTTP)
 
 ### 음성 파이프라인 선택 (`config.yaml` `voice_pipeline.mode`)
 - **`realtime` (기본값):** LiveKit Inference 기반 `openai/gpt-realtime-2.1` + `gpt-4o-mini-transcribe` (`ko`) 단일 저지연 파이프라인
@@ -178,10 +191,11 @@ MCP_ALLOWED_HOSTS="call.example.com,call.example.com:*,127.0.0.1:*,localhost:*" 
 uv run call-agent mcp --transport streamable-http --host 127.0.0.1 --port 18781 --path /mcp
 ```
 
-`src/call_agent/mcp_server.py`가 노출하는 MCP 도구 `13`종:
+`src/call_agent/mcp_server.py`가 노출하는 MCP 도구 `19`종:
 - **통화 제어·조회 (`5`종):** `make_call`(`persona_mode="personal"|"organization"`, `caller_identity`, `dry_run`), `hangup_call`, `get_call_status`, `list_recent_calls`, `get_call_detail`
 - **발신·수신 통화 정책 (`4`종):** `get_outbound_policy`, `set_outbound_policy`, `get_inbound_policy`, `set_inbound_policy`
 - **문자 제어·조회 (`4`종):** `send_sms`, `list_sms`, `get_sms_policy`, `set_sms_policy`
+- **SIP·결과·정책(6종)** `send_dtmf`, `whisper_to_call`, `get_call_result`, `check_inventory_fallback`, `list_policies`, `cancel_call`
 
 ---
 

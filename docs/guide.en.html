@@ -192,7 +192,7 @@
     <div class="codeblock">
       <div class="cb-head">5 fields separated per phone config file</div>
       <pre><code># phone-a.yaml (Phone #1: reception)  |  phone-b.yaml (Phone #2: bookings)
-bridge.host: "192.168.0.101"         |  bridge.host: "192.168.0.102"
+bridge.host: "192.0.2.101"         |  bridge.host: "192.0.2.102"
 gateway.port: 18780                  |  gateway.port: 18781
 gateway.agent_name: "agent-phone-a"  |  gateway.agent_name: "agent-phone-b"
 gateway.db_path: "data/phone-a.db"   |  gateway.db_path: "data/phone-b.db"
@@ -207,7 +207,7 @@ uv run call-agent --config phone-b.yaml gateway</code></pre>
   </div>
   <figure class="svg">
     <img src="assets/architecture.svg" width="1120" height="264" alt="4-stage flow diagram: Caller handset, Rooted Samsung Android 12-14 bridge, Python CallGateway, LiveKit AgentWorker and MCP Server">
-    <figcaption>Caller (VoLTE · SMS/LMS/RCS) ↔ Samsung Android Bridge (:18765/:18766) ↔ Python CallGateway (127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP Server (:18781/mcp, 13 tools).</figcaption>
+    <figcaption>Android SIM path only. International SIP needs no phone or root. Caller (VoLTE · SMS/LMS/RCS) ↔ Samsung Android Bridge (:18765/:18766) ↔ Python CallGateway (127.0.0.1:18780) ↔ LiveKit AgentWorker + stdio · Streamable HTTP MCP Server (:18781/mcp, 19 tools).</figcaption>
   </figure>
   <div class="table-wrap">
     <table>
@@ -370,7 +370,7 @@ BRIDGE_AUTH_TOKEN=&lt;YOUR_64HEX_TOKEN&gt;
   <h2 id="c6"><span class="num">6</span>24/7 Wireless LXC &amp; Magisk Operation</h2>
   <p class="h2-sub">Static DHCP lease, 64-char hex token auth, Magisk boot autostart, and <code>systemd</code> services.</p>
   <ol>
-    <li><strong>Static DHCP lease:</strong> Reserve a fixed LAN IP (e.g., <code>192.168.0.100</code>) for the handset MAC in your router.</li>
+    <li><strong>Static DHCP lease:</strong> Reserve a fixed LAN IP (e.g., <code>192.0.2.100</code>) for the handset MAC in your router.</li>
     <li><strong>Shared 64-char hex token:</strong> Generate <code>openssl rand -hex 32</code> and write it via Wireless Debugging (<code>adb connect &lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt;</code>) or optional USB to <code>/data/local/tmp/flip4-bridge.token</code> (<code>chmod 600</code>) on the phone, and set <code>BRIDGE_AUTH_TOKEN</code> in <code>/etc/call-agent/env</code>. Non-loopback binds fail closed without a non-empty token.</li>
     <li><strong>Magisk boot autostart:</strong> Push <code>magisk_service_flip4_bridge.sh</code> via wireless ADB (or USB) to <code>/data/adb/service.d/99-flip4-bridge.sh</code> (<code>chmod 755</code>). Thereafter, reboots wait for <code>sys.boot_completed=1</code> and <code>wlan0</code> IPv4 and launch <code>com.flip4.bridge.Main</code> with zero USB or ADB needed.</li>
     <li><strong>80% charge cap:</strong> Run <code>ADB_SERIAL=&lt;PHONE_WIFI_IP&gt;:&lt;ADB_PORT&gt; bash android-bridge/scripts/enable_battery_protect.sh</code> (or over USB) for continuous plugged-in safety.</li>

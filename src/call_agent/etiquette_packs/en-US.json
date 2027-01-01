@@ -1,0 +1,13 @@
+{
+  "lang": "en-US",
+  "status": "verified",
+  "label": "English (US)",
+  "required_farewell_phrases": [
+    "thank you for your time",
+    "thank you"
+  ],
+  "default_farewell": "Thank you for your time. Have a great day!",
+  "default_greeting": "Hello, I am calling to quickly check an item for a customer.",
+  "post_farewell_wait_sec": 1.0,
+  "case_sensitive": false
+}

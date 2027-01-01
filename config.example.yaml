@@ -11,6 +11,8 @@ inbound:
   blocklist: []
   ring_delay_sec: 3
   max_call_duration_sec: 300
+  # Optional inbound SIP participants (Twilio SIP inbound trunk -> LiveKit). Off by default.
+  sip_enabled: false
 
 outbound:
   # 안전 기본값: 실테스트 전까지 disabled 유지; 초기 검증은 whitelist, 운영은 all 권장
@@ -23,6 +25,28 @@ outbound:
   block_emergency_and_paid: true
   # 발신 페르소나 기본값 (MCP make_call 기본 인자는 personal, 미지정 HTTP 발신 기본값): organization | personal
   default_persona_mode: organization
+  # Transport routing: auto | android | sip
+  # auto: Korean numbers (domestic notation / +82) -> android; other international E.164 -> sip
+  transport_default: auto
+
+sip:
+  # LiveKit SIP outbound trunk (Twilio Elastic SIP -> LiveKit SIP participant). Safe defaults: disabled + dry_run.
+  enabled: false
+  dry_run: true
+  outbound_trunk_id_env: LIVEKIT_SIP_OUTBOUND_TRUNK_ID
+  outbound_trunk_id_fallback_envs:
+    - SIP_OUTBOUND_TRUNK_ID
+  caller_number_env: SIP_CALLER_NUMBER
+  caller_number_fallback_envs:
+    - CALLER_NUMBER
+    - TWILIO_FROM_NUMBER
+  max_duration_sec: 180
+  max_calls_per_hour: 10
+  allow_countries:
+    - US
+    - JP
+  allowlist: []
+  ringing_timeout_sec: 30
 
 sms:
   enabled: true

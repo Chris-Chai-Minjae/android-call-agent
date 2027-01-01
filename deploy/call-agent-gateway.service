@@ -12,6 +12,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=CALL_AGENT_CONFIG_PATH=/etc/call-agent/config.yaml
 Environment=LIVEKIT_ENV_FILE=/etc/call-agent/livekit.env
 EnvironmentFile=-/etc/call-agent/env
+EnvironmentFile=-/etc/call-agent/sip.env
 ExecStart=/opt/call-agent/.venv/bin/call-agent --config /etc/call-agent/config.yaml gateway
 Restart=always
 RestartSec=3

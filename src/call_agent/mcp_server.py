@@ -12,6 +12,10 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import AppConfig, load_config, load_runtime_env
+from .etiquette import list_etiquette_policies
+from .fallback import check_inventory_fallback as run_inventory_fallback
+from .models import StoreTarget
+from .safety import load_safety_policies
 from .store import CallStore
 
 
@@ -37,7 +41,13 @@ def create_mcp_server(
             "get_outbound_policy / set_outbound_policy로 발신 안전장치와 허용·차단 목록을 관리하고, "
             "get_call_status / list_recent_calls / get_call_detail로 통화 상태와 요약을 조회하며, "
             "get_inbound_policy / set_inbound_policy로 수신 자동응답 정책을 제어하고, "
-            "send_sms / list_sms / get_sms_policy / set_sms_policy로 SMS 발송 및 수신 자동응대 정책을 제어합니다."
+            "send_sms / list_sms / get_sms_policy / set_sms_policy로 SMS 발송 및 수신 자동응대 정책을 제어합니다. "
+            "발신 전송은 번호에 따라 자동 라우팅됩니다: 국내 표기(010/02/031...) 또는 +82는 Android 브리지(transport='android'), "
+            "해외 E.164(+1/+81 등)는 SIP/Twilio(transport='sip'). transport='android'|'sip'로 명시 오버라이드할 수 있으며 "
+            "SIP 실발신은 sip.enabled=true, sip.dry_run=false, 안전 allowlist를 모두 만족할 때만 이뤄집니다. "
+            "해외/SIP 통화는 dry_run=True로 먼저 계획을 확인하고, 통화 중 DTMF는 send_dtmf, 비공개 지시는 whisper_to_call, "
+            "결과 확인은 get_call_result, 다지점 재고 비교는 check_inventory_fallback, 정책 전체 요약은 list_policies를 사용합니다. "
+            "cancel_call은 hangup_call의 호환 별칭입니다. 긴급번호·유료·단축번호는 하드 차단되며 자동 재발신은 비활성화되어 있습니다."
         ),
     )
 
@@ -49,6 +59,7 @@ def create_mcp_server(
         params: dict[str, Any] | None = None,
         return_error_statuses: set[int] | None = None,
     ) -> dict[str, Any]:
+        timeout = None if path == "/calls/fallback" and json_body and not json_body["dry_run"] else 15.0
         if http_client is not None:
             resp = await http_client.request(
                 method,
@@ -56,10 +67,10 @@ def create_mcp_server(
                 json=json_body,
                 params=params,
                 headers=headers,
-                timeout=15.0,
+                timeout=timeout,
             )
         else:
-            async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=15.0) as client:
+            async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=timeout) as client:
                 resp = await client.request(method, path, json=json_body, params=params)
 
         if return_error_statuses and resp.status_code in return_error_statuses:
@@ -83,20 +94,35 @@ def create_mcp_server(
         persona_mode: Literal["organization", "personal"] = "personal",
         caller_identity: str = "",
         dry_run: bool = False,
+        transport: Literal["auto", "android", "sip"] = "auto",
+        language: str | None = None,
+        target_name: str = "",
+        ivr_mode: Literal["auto", "guided", "preset"] = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
     ) -> dict[str, Any]:
-        """Place an outbound phone call via the Android bridge (or preview with dry_run=True)."""
+        """Place an outbound phone call via Android bridge (KR) or SIP (intl), or preview with dry_run=True."""
+        body: dict[str, Any] = {
+            "phone_number": phone_number,
+            "purpose": purpose,
+            "context": context,
+            "max_duration_sec": max_duration_sec,
+            "persona_mode": persona_mode,
+            "caller_identity": caller_identity,
+            "dry_run": dry_run,
+            "transport": transport,
+            "target_name": target_name,
+            "ivr_mode": ivr_mode,
+            "whisper_instruction": whisper_instruction,
+        }
+        if language is not None:
+            body["language"] = language
+        if preset_digits is not None:
+            body["preset_digits"] = preset_digits
         return await _request(
             "POST",
             "/calls/outbound",
-            json_body={
-                "phone_number": phone_number,
-                "purpose": purpose,
-                "context": context,
-                "max_duration_sec": max_duration_sec,
-                "persona_mode": persona_mode,
-                "caller_identity": caller_identity,
-                "dry_run": dry_run,
-            },
+            json_body=body,
             return_error_statuses={400, 403, 409, 429},
         )
 
@@ -123,7 +149,7 @@ def create_mcp_server(
     async def hangup_call(call_id: str | None = None) -> dict[str, Any]:
         """Hang up the currently active or dialing phone call."""
         payload = {"call_id": call_id} if call_id else {}
-        return await _request("POST", "/calls/hangup", json_body=payload)
+        return await _request("POST", "/calls/hangup", json_body=payload, return_error_statuses={400, 409})
 
     @server.tool()
     async def list_recent_calls(limit: int = 10) -> dict[str, Any]:
@@ -179,11 +205,13 @@ def create_mcp_server(
 
     @server.tool()
     async def get_outbound_policy() -> dict[str, Any]:
-        """Inspect current outbound call safety policy, allowlist, blocklist, and rate limits."""
+        """Inspect current outbound call safety policy, allowlist, blocklist, rate limits, and SIP section."""
         try:
             return await _request("GET", "/policy/outbound")
         except httpx.HTTPError:
-            return cfg.outbound.model_dump()
+            payload = cfg.outbound.model_dump()
+            payload["sip"] = cfg.sip.model_dump()
+            return payload
 
     @server.tool()
     async def set_outbound_policy(
@@ -193,8 +221,17 @@ def create_mcp_server(
         max_calls_per_hour: int | None = None,
         max_call_duration_sec: int | None = None,
         default_persona_mode: str | None = None,
+        transport_default: Literal["auto", "android", "sip"] | None = None,
+        sip_enabled: bool | None = None,
+        sip_dry_run: bool | None = None,
+        sip_allowlist: list[str] | None = None,
+        sip_allow_countries: list[str] | None = None,
+        sip_max_calls_per_hour: int | None = None,
+        sip_max_call_duration_sec: int | None = None,
+        sip_ringing_timeout_sec: int | None = None,
+        sip: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Update live outbound call policy (emergency/paid/shortcode blocks remain enforced)."""
+        """Update live outbound call policy, including the SIP section (emergency/paid/shortcode blocks remain enforced)."""
         body: dict[str, Any] = {}
         updates = {
             "mode": mode,
@@ -203,10 +240,26 @@ def create_mcp_server(
             "max_calls_per_hour": max_calls_per_hour,
             "max_call_duration_sec": max_call_duration_sec,
             "default_persona_mode": default_persona_mode,
+            "transport_default": transport_default,
         }
         for key, val in updates.items():
             if val is not None:
                 body[key] = val
+        sip_body: dict[str, Any] = dict(sip) if isinstance(sip, dict) else {}
+        sip_fields = {
+            "enabled": sip_enabled,
+            "dry_run": sip_dry_run,
+            "allowlist": sip_allowlist,
+            "allow_countries": sip_allow_countries,
+            "max_calls_per_hour": sip_max_calls_per_hour,
+            "max_duration_sec": sip_max_call_duration_sec,
+            "ringing_timeout_sec": sip_ringing_timeout_sec,
+        }
+        for key, val in sip_fields.items():
+            if val is not None:
+                sip_body[key] = val
+        if sip_body:
+            body["sip"] = sip_body
         return await _request("PUT", "/policy/outbound", json_body=body)
 
     @server.tool()
@@ -285,6 +338,116 @@ def create_mcp_server(
             if val is not None:
                 body[key] = val
         return await _request("POST", "/sms/policy", json_body=body)
+
+    @server.tool()
+    async def send_dtmf(call_id: str, digit: str, reason: str = "manual") -> dict[str, Any]:
+        """Send an RFC 4733 DTMF tone during an active SIP call (IVR menu navigation)."""
+        return await _request(
+            "POST",
+            f"/calls/{call_id}/dtmf",
+            json_body={"digit": digit, "reason": reason},
+            return_error_statuses={400, 404, 409},
+        )
+
+    @server.tool()
+    async def whisper_to_call(call_id: str, instruction: str) -> dict[str, Any]:
+        """Inject a private operator instruction for the next agent turn (never read verbatim)."""
+        return await _request(
+            "POST",
+            f"/calls/{call_id}/whisper",
+            json_body={"instruction": instruction},
+            return_error_statuses={400, 404, 409},
+        )
+
+    @server.tool()
+    async def get_call_result(call_id: str) -> dict[str, Any]:
+        """Get structured call result: result_status, evidence_quote, ivr_path, sip_status, etiquette_verified."""
+        try:
+            return await _request("GET", f"/calls/{call_id}/result")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return {"error": "call not found", "call_id": call_id}
+            raise
+        except httpx.HTTPError:
+            store = CallStore(cfg.gateway.db_path)
+            await store.initialize()
+            try:
+                result = await store.get_call_result(call_id)
+                if result is None:
+                    return {"error": "call not found", "call_id": call_id}
+                return result
+            finally:
+                await store.close()
+
+    @server.tool()
+    async def check_inventory_fallback(
+        targets: list[dict[str, Any]],
+        item: str,
+        caller_lang: str = "ko-KR",
+        transport: Literal["auto", "android", "sip"] = "auto",
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Sequentially compare candidate stores until one confirms stock; uncertain never promotes to confirmed."""
+        try:
+            return await _request(
+                "POST",
+                "/calls/fallback",
+                json_body={
+                    "targets": targets,
+                    "item": item,
+                    "caller_lang": caller_lang,
+                    "transport": transport,
+                    "dry_run": dry_run,
+                },
+                return_error_statuses={400, 409},
+            )
+        except httpx.HTTPError:
+            if not dry_run:
+                return {"ok": False, "error": "gateway_unavailable", "status": "unknown"}
+            parsed_targets = [StoreTarget.model_validate(t) for t in targets]
+            result = run_inventory_fallback(
+                parsed_targets,
+                item,
+                caller_lang=caller_lang,
+                dry_run=dry_run,
+            )
+            return result.model_dump()
+
+    @server.tool()
+    async def list_policies() -> dict[str, Any]:
+        """Inspect all policies: inbound/outbound(+sip)/sms, safety country packs, etiquette packs, SIP readiness."""
+        try:
+            return await _request("GET", "/policies")
+        except httpx.HTTPError:
+            safety_policies = load_safety_policies()
+            countries = safety_policies.get("countries", {})
+            return {
+                "inbound": cfg.inbound.model_dump(),
+                "outbound": {**cfg.outbound.model_dump(), "sip": cfg.sip.model_dump()},
+                "sms": cfg.sms.model_dump(),
+                "safety": {
+                    "global_emergency_numbers": safety_policies.get("global_emergency_numbers", []),
+                    "global_blocked_prefixes": safety_policies.get("global_blocked_prefixes", []),
+                    "countries": {
+                        code: {
+                            "label": data.get("label", code),
+                            "dial_code": data.get("dial_code", ""),
+                            "blocked_prefixes": data.get("blocked_prefixes", []),
+                            "max_short_code_len": data.get("max_short_code_len", 5),
+                        }
+                        for code, data in countries.items()
+                    },
+                    "auto_redial_allowed": safety_policies.get("auto_redial_allowed", False),
+                },
+                "personas": ["personal", "organization"],
+                "etiquette": list_etiquette_policies(),
+            }
+
+    @server.tool()
+    async def cancel_call(call_id: str | None = None) -> dict[str, Any]:
+        """Cancel/hang up the active or dialing call (compatibility alias of hangup_call)."""
+        payload = {"call_id": call_id} if call_id else {}
+        return await _request("POST", "/calls/hangup", json_body=payload, return_error_statuses={400, 409})
 
     return server
 

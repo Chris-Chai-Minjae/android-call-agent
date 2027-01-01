@@ -52,7 +52,7 @@ def test_deploy_lxc_example_yaml_loads_cleanly():
     assert lxc_cfg.booking_api.enabled is False
     assert lxc_cfg.booking_api.base_url == "http://127.0.0.1:8080"
     assert lxc_cfg.bridge.adb_serial == "<YOUR_ADB_SERIAL>"
-    assert lxc_cfg.bridge.host == "192.168.0.100"
+    assert lxc_cfg.bridge.host == "192.0.2.100"
     assert lxc_cfg.bridge.auto_adb_forward is False
     assert lxc_cfg.bridge.auth_token == ""
     assert lxc_cfg.voice_pipeline.realtime.model == "openai/gpt-realtime-2.1"

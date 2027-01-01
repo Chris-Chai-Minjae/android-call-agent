@@ -26,13 +26,23 @@ from .config import (
     InboundConfig,
     OutboundConfig,
     PersonaMode,
+    SipConfig,
     SmsConfig,
+    TransportMode,
     load_runtime_env,
+    normalize_e164,
     normalize_phone_number,
+    resolve_language,
+    route_transport,
     should_allow_outbound,
     should_answer_inbound,
     should_reply_inbound_sms,
 )
+from .etiquette import list_etiquette_policies
+from .fallback import check_inventory_fallback_async
+from .models import CallResult, ComparisonResult, InquiryStatus, StoreTarget
+from .safety import PreDialGuard, detect_country, load_safety_policies
+from .sip_transport import SipCallError, SipTransport, dtmf_code_for_digit
 from .notifier import (
     CallSummaryPayload,
     IntakeFields,
@@ -421,6 +431,12 @@ class PendingOutboundCall:
     persona_mode: PersonaMode = "organization"
     caller_identity: str = ""
     policy_reason: str = "outbound_requested"
+    transport: str = "android"
+    language: str = ""
+    target_name: str = ""
+    ivr_mode: str = "auto"
+    preset_digits: list[str] = field(default_factory=list)
+    whisper_instruction: str = ""
 
 
 @dataclass
@@ -466,6 +482,16 @@ class ActiveCallContext:
     caller_identity: str = ""
     started_monotonic: float = field(default_factory=time.monotonic)
     status: str = "active"
+    transport: str = "android"
+    language: str = ""
+    target_name: str = ""
+    ivr_mode: str = "auto"
+    preset_digits: list[str] = field(default_factory=list)
+    whisper_instruction: str = ""
+    sip_status: int | None = None
+    sip_call_id: str = ""
+    sip_task: asyncio.Task[None] | None = None
+    sip_watcher_task: asyncio.Task[None] | None = None
     lk_session: LiveKitSession | None = None
     downlink_task: asyncio.Task[None] | None = None
     timeout_task: asyncio.Task[None] | None = None
@@ -489,11 +515,13 @@ class CallGateway:
         notifier: Notifier | None = None,
         sms_responder: SmsResponder | None = None,
         booking_client: BookingClient | None = None,
+        sip_transport: SipTransport | None = None,
     ) -> None:
         self.config = config
         self.phone = phone
         self.connector = connector
         self.store = store
+        self.sip_transport = sip_transport or SipTransport(config.sip)
         self.notifier = notifier or build_notifier(config.notifier, include_admin_webhook=False)
         self._owns_booking_client = False
         if sms_responder is not None:
@@ -554,7 +582,11 @@ class CallGateway:
             await asyncio.gather(*list(self._sms_tasks), return_exceptions=True)
             self._sms_tasks.clear()
         await self._cleanup_prewarm(delete_room=True)
-        await self._teardown_active_call(end_reason="gateway_shutdown")
+        active = self._active_call
+        if active is not None and active.transport == "sip":
+            await self._teardown_sip_call(active, end_reason="gateway_shutdown")
+        else:
+            await self._teardown_active_call(end_reason="gateway_shutdown")
         await self._stop_http_server()
         await self.phone.close()
         if self._owns_booking_client and self.booking_client is not None:
@@ -594,6 +626,9 @@ class CallGateway:
         await lk_session.connect(**kwargs)
 
     async def _handle_phone_event(self, event: CallEvent) -> None:
+        if self._active_call is not None and self._active_call.transport == "sip":
+            logger.debug("Ignoring bridge phone event (%s) during active SIP call", event.state)
+            return
         if event.state == CallStateEnum.RINGING:
             await self._handle_ringing(event)
         elif event.state == CallStateEnum.ACTIVE:
@@ -632,6 +667,12 @@ class CallGateway:
         prewarm: bool = False,
         persona_mode: PersonaMode = "organization",
         caller_identity: str = "",
+        transport: str = "android",
+        language: str = "",
+        target_name: str = "",
+        ivr_mode: str = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
     ) -> dict[str, Any]:
         metadata: dict[str, Any] = {
             "call_id": call_id,
@@ -642,6 +683,12 @@ class CallGateway:
             "outbound_context": context,
             "persona_mode": persona_mode,
             "caller_identity": caller_identity,
+            "transport": transport,
+            "language": language,
+            "target_name": target_name,
+            "ivr_mode": ivr_mode,
+            "preset_digits": list(preset_digits or []),
+            "whisper_instruction": whisper_instruction,
             "persona_config": self.config.persona.model_dump(),
             "personal_persona_config": self.config.personal_persona.model_dump(),
         }
@@ -661,6 +708,12 @@ class CallGateway:
         room_name: str,
         persona_mode: PersonaMode = "organization",
         caller_identity: str = "",
+        transport: str = "android",
+        language: str = "",
+        target_name: str = "",
+        ivr_mode: str = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
     ) -> PrewarmedCallSession:
         metadata = self._build_room_metadata(
             call_id=call_id,
@@ -672,6 +725,12 @@ class CallGateway:
             prewarm=True,
             persona_mode=persona_mode,
             caller_identity=caller_identity,
+            transport=transport,
+            language=language,
+            target_name=target_name,
+            ivr_mode=ivr_mode,
+            preset_digits=preset_digits,
+            whisper_instruction=whisper_instruction,
         )
         prewarm = PrewarmedCallSession(
             call_id=call_id,
@@ -861,6 +920,12 @@ class CallGateway:
                 policy_reason = pending.policy_reason
                 persona_mode = pending.persona_mode
                 caller_identity = pending.caller_identity
+                transport_kind = pending.transport
+                language = pending.language
+                target_name = pending.target_name
+                ivr_mode = pending.ivr_mode
+                preset_digits = list(pending.preset_digits)
+                whisper_instruction = pending.whisper_instruction
                 if prewarm is not None and prewarm.call_id != call_id:
                     await self._cleanup_prewarm(prewarm, delete_room=True)
                     prewarm = None
@@ -915,6 +980,12 @@ class CallGateway:
                 max_duration_sec = self.config.inbound.max_call_duration_sec
                 persona_mode = "organization"
                 caller_identity = ""
+                transport_kind = "android"
+                language = "ko-KR"
+                target_name = ""
+                ivr_mode = "auto"
+                preset_digits = []
+                whisper_instruction = ""
 
             await self.store.create_call(
                 CallRecord(
@@ -927,6 +998,9 @@ class CallGateway:
                     status="active",
                     policy_reason=policy_reason,
                     room_name=room_name,
+                    transport=transport_kind,
+                    language=language,
+                    target_name=target_name,
                 )
             )
 
@@ -950,6 +1024,12 @@ class CallGateway:
                 max_duration_sec=max_duration_sec,
                 persona_mode=persona_mode,
                 caller_identity=caller_identity,
+                transport=transport_kind,
+                language=language,
+                target_name=target_name,
+                ivr_mode=ivr_mode,
+                preset_digits=preset_digits,
+                whisper_instruction=whisper_instruction,
                 aec=aec,
             )
             self._active_call = ctx
@@ -999,6 +1079,12 @@ class CallGateway:
                         prewarm=False,
                         persona_mode=persona_mode,
                         caller_identity=caller_identity,
+                        transport=transport_kind,
+                        language=language,
+                        target_name=target_name,
+                        ivr_mode=ivr_mode,
+                        preset_digits=preset_digits,
+                        whisper_instruction=whisper_instruction,
                     )
                     lk_session = await self.connector.create_session(
                         room_name=room_name,
@@ -1365,6 +1451,269 @@ class CallGateway:
         except asyncio.CancelledError:
             raise
 
+    async def _check_android_bridge_ready(self) -> str:
+        try:
+            health = await self.phone.health()
+        except Exception as exc:
+            logger.warning("Android bridge health check failed: %s", exc)
+            return "android_bridge_unavailable"
+        if isinstance(health, dict) and health.get("status") == "ok":
+            return ""
+        return "android_bridge_unavailable"
+
+    async def _start_sip_outbound_call(
+        self,
+        *,
+        call_id: str,
+        room_name: str,
+        e164_number: str,
+        purpose: str,
+        context: str,
+        max_duration_sec: int,
+        persona_mode: PersonaMode,
+        caller_identity: str,
+        policy_reason: str,
+        route_reason: str,
+        language: str,
+        target_name: str,
+        ivr_mode: str,
+        preset_digits: list[str],
+        whisper_instruction: str,
+    ) -> dict[str, Any]:
+        ctx = ActiveCallContext(
+            call_id=call_id,
+            direction="outbound",
+            remote_number=e164_number,
+            status="dialing",
+            contact_name=target_name,
+            purpose=purpose,
+            context=context,
+            room_name=room_name,
+            max_duration_sec=max_duration_sec,
+            persona_mode=persona_mode,
+            caller_identity=caller_identity,
+            transport="sip",
+            language=language,
+            target_name=target_name,
+            ivr_mode=ivr_mode,
+            preset_digits=list(preset_digits),
+            whisper_instruction=whisper_instruction,
+        )
+        self._active_call = ctx
+        try:
+            await self.store.create_call(
+                CallRecord(
+                    call_id=call_id,
+                    direction="outbound",
+                    remote_number=e164_number,
+                    contact_name=target_name,
+                    purpose=purpose,
+                    context=context,
+                    status="dialing",
+                    policy_reason=policy_reason,
+                    room_name=room_name,
+                    transport="sip",
+                    language=language,
+                    target_name=target_name,
+                )
+            )
+        except BaseException:
+            self._active_call = None
+            raise
+        metadata = self._build_room_metadata(
+            call_id=call_id,
+            direction="outbound",
+            remote_number=e164_number,
+            contact_name=target_name,
+            purpose=purpose,
+            context=context,
+            prewarm=False,
+            persona_mode=persona_mode,
+            caller_identity=caller_identity,
+            transport="sip",
+            language=language,
+            target_name=target_name,
+            ivr_mode=ivr_mode,
+            preset_digits=preset_digits,
+            whisper_instruction=whisper_instruction,
+        )
+        if ctx.closing or self._active_call is not ctx:
+            return {"call_id": call_id, "transport": "sip", "status": "canceled"}
+        ctx.sip_task = asyncio.create_task(self._run_sip_outbound_call(ctx, metadata))
+        return {
+            "call_id": call_id,
+            "room_name": room_name,
+            "phone_number": e164_number,
+            "e164_number": e164_number,
+            "transport": "sip",
+            "route_reason": route_reason,
+            "language": language,
+            "target_name": target_name,
+            "ivr_mode": ivr_mode,
+            "preset_digits": list(preset_digits),
+            "whisper_instruction": whisper_instruction,
+            "persona_mode": persona_mode,
+            "caller_identity": caller_identity,
+            "status": "dialing",
+        }
+
+    async def _run_sip_outbound_call(
+        self,
+        ctx: ActiveCallContext,
+        metadata: dict[str, Any],
+    ) -> None:
+        try:
+            await self.sip_transport.create_room_and_dispatch(
+                room_name=ctx.room_name,
+                metadata=metadata,
+                agent_name=self.config.gateway.agent_name,
+            )
+            result = await self.sip_transport.create_participant(
+                room_name=ctx.room_name,
+                call_to=ctx.remote_number,
+                participant_identity="sip-callee",
+                participant_name=ctx.target_name or ctx.contact_name or "callee",
+                participant_metadata={"call_id": ctx.call_id, "transport": "sip"},
+                max_duration_sec=ctx.max_duration_sec,
+                ringing_timeout_sec=self.config.sip.ringing_timeout_sec,
+            )
+            ctx.sip_status = int(result.get("sip_status", 200))
+            ctx.sip_call_id = str(result.get("sip_call_id") or "")
+            ctx.started_monotonic = time.monotonic()
+            ctx.status = "active"
+            await self.store.update_call(
+                ctx.call_id,
+                status="active",
+                sip_status=ctx.sip_status,
+            )
+            logger.info(
+                "[%s] SIP outbound call answered (room=%s, sip_status=%s)",
+                ctx.call_id,
+                ctx.room_name,
+                ctx.sip_status,
+            )
+            ctx.sip_watcher_task = asyncio.create_task(self._sip_completion_watcher(ctx))
+        except asyncio.CancelledError:
+            raise
+        except SipCallError as exc:
+            ctx.sip_status = int(exc.sip_status or 480)
+            logger.warning(
+                "[%s] SIP outbound call failed: sip_status=%s",
+                ctx.call_id,
+                ctx.sip_status,
+            )
+            await self._teardown_sip_call(ctx, end_reason=f"sip_error:{ctx.sip_status}")
+        except Exception as exc:
+            ctx.sip_status = ctx.sip_status or 480
+            logger.warning("[%s] SIP setup failed: %s", ctx.call_id, type(exc).__name__)
+            await self._teardown_sip_call(ctx, end_reason="sip_setup_error")
+
+    async def _sip_completion_watcher(self, ctx: ActiveCallContext) -> None:
+        deadline = time.monotonic() + ctx.max_duration_sec + 15
+        try:
+            while self._active_call is ctx and not ctx.closing:
+                await asyncio.sleep(0.25)
+                if self._active_call is not ctx or ctx.closing:
+                    break
+                rec = await self.store.get_call(ctx.call_id)
+                if rec is not None and rec.status in ("completed", "failed", "timed_out", "canceled"):
+                    await self._teardown_sip_call(ctx, end_reason="worker_completed")
+                    return
+                if time.monotonic() >= deadline:
+                    logger.warning(
+                        "[%s] SIP call reached max duration (%ds); tearing down",
+                        ctx.call_id,
+                        ctx.max_duration_sec,
+                    )
+                    await self._teardown_sip_call(ctx, end_reason="max_duration_timeout")
+                    return
+        except asyncio.CancelledError:
+            raise
+
+    async def _teardown_sip_call(
+        self,
+        ctx: ActiveCallContext | None = None,
+        *,
+        end_reason: str = "hangup_requested",
+    ) -> None:
+        target = ctx if ctx is not None else self._active_call
+        if target is None or target.closing:
+            return
+        target.closing = True
+        current = asyncio.current_task()
+        for task in (target.sip_watcher_task, target.sip_task):
+            if task is not None and task is not current:
+                if not task.done():
+                    task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                except Exception:
+                    pass
+        try:
+            duration_sec = (
+                round(time.monotonic() - target.started_monotonic, 2)
+                if target.status == "active" else 0.0
+            )
+            ended_at_iso = utc_now_iso()
+            try:
+                existing = await self.store.get_call(target.call_id)
+                already_final = existing is not None and existing.status not in (
+                    "initiated",
+                    "dialing",
+                    "active",
+                )
+                if end_reason == "max_duration_timeout":
+                    final_status = "timed_out"
+                elif end_reason in ("hangup_requested", "http_api_hangup", "user_canceled"):
+                    final_status = "canceled"
+                elif end_reason.startswith("sip_error") or end_reason.startswith("sip_setup"):
+                    final_status = "failed"
+                else:
+                    final_status = "completed"
+
+                if already_final:
+                    await self.store.update_call(target.call_id, sip_status=target.sip_status)
+                else:
+                    await self.store.update_call(
+                        target.call_id,
+                        status=final_status,
+                        result_status="uncertain",
+                        ended_at=ended_at_iso,
+                        duration_sec=duration_sec,
+                        sip_status=target.sip_status,
+                    )
+            finally:
+                await self.sip_transport.delete_room(target.room_name)
+            if not already_final:
+                summary_text = f"발신 통화 종료 ({end_reason}, {duration_sec:.1f}초)."
+                await self.store.update_call(target.call_id, summary=summary_text)
+                started_at_iso = existing.started_at if existing is not None else ended_at_iso
+                payload = CallSummaryPayload(
+                    call_id=target.call_id,
+                    direction="outbound",
+                    remote_number=target.remote_number,
+                    contact_name=target.contact_name,
+                    purpose=target.purpose,
+                    status=final_status,
+                    started_at=started_at_iso,
+                    ended_at=ended_at_iso,
+                    duration_sec=duration_sec,
+                    summary=summary_text,
+                    intake_fields=IntakeFields(callback_number=target.remote_number or None),
+                    follow_up_needed=final_status in ("failed", "timed_out"),
+                    transcript=await self.store.get_turns(target.call_id),
+                )
+                await deliver_admin_webhook(self.store, self.config.notifier, payload)
+                if self.notifier is not None:
+                    await self.notifier.notify(payload)
+        except Exception as exc:
+            logger.warning("[%s] SIP teardown persistence error: %s", target.call_id, type(exc).__name__)
+        finally:
+            if self._active_call is target:
+                self._active_call = None
+
     async def initiate_outbound_call(
         self,
         *,
@@ -1375,6 +1724,12 @@ class CallGateway:
         persona_mode: PersonaMode | None = None,
         caller_identity: str = "",
         dry_run: bool = False,
+        transport: str = "auto",
+        language: str | None = None,
+        target_name: str = "",
+        ivr_mode: str = "auto",
+        preset_digits: list[str] | None = None,
+        whisper_instruction: str = "",
     ) -> dict[str, Any]:
         eff_mode: PersonaMode = persona_mode or self.config.outbound.default_persona_mode
         if eff_mode not in ("organization", "personal"):
@@ -1384,24 +1739,90 @@ class CallGateway:
         if not (phone_number or "").strip():
             raise ValueError("phone_number must not be empty")
 
+        requested_transport = (transport or "auto").strip().lower()
+        if requested_transport not in ("auto", "android", "sip"):
+            raise ValueError(f"Unsupported transport: {transport!r}")
+        ivr_mode_norm = (ivr_mode or "auto").strip().lower()
+        if ivr_mode_norm not in ("auto", "guided", "preset"):
+            raise ValueError(f"Unsupported ivr_mode: {ivr_mode!r}")
+        clean_target_name = (target_name or "").strip()
+        whisper = (whisper_instruction or "").strip()
+        preset_list = [str(d).strip() for d in (preset_digits or []) if str(d).strip()]
+        for digit in preset_list:
+            dtmf_code_for_digit(digit)
+
+        e164_number = normalize_e164(phone_number)
         allowed, policy_reason = should_allow_outbound(self.config.outbound, phone_number)
+        if allowed and e164_number.startswith("+"):
+            allowed, policy_reason = should_allow_outbound(self.config.outbound, e164_number)
         if not allowed:
             raise OutboundPolicyError(policy_reason, status_code=403)
 
-        norm_number = normalize_phone_number(phone_number)
-        hourly_used = await self.store.count_outbound_calls_since(
-            datetime.now(timezone.utc) - timedelta(hours=1)
+        route, route_reason = route_transport(
+            phone_number,
+            requested=requested_transport,
+            default=self.config.outbound.transport_default,
         )
+        norm_number = e164_number
+        if route == "android":
+            if e164_number.startswith("+82"):
+                norm_number = normalize_phone_number(e164_number)
+            elif not phone_number.strip().startswith(("+", "00")):
+                norm_number = normalize_phone_number(phone_number)
+            guard = PreDialGuard().check(e164_number, dry_run=True, android_domestic=True)
+            if not guard.allowed:
+                raise OutboundPolicyError(guard.rule_triggered or "safety_blocked", status_code=403)
+        eff_language = resolve_language(language, e164_number)
+
+        sip_guard: PreDialGuard | None = None
+        guard_result = None
+        detected_country = ""
+        if route == "sip":
+            detected_country = detect_country(e164_number)
+            allowed_countries = {c.upper() for c in self.config.sip.allow_countries}
+            if detected_country not in allowed_countries:
+                raise OutboundPolicyError("sip_country_not_allowed", status_code=403)
+            sip_dry_run = bool(dry_run) or bool(self.config.sip.dry_run)
+            sip_guard = PreDialGuard(
+                allowlist=self.config.sip.allowlist,
+                max_duration_sec=self.config.sip.max_duration_sec,
+                max_calls_per_hour=self.config.sip.max_calls_per_hour,
+            )
+            guard_result = sip_guard.check(
+                e164_number,
+                country=detected_country,
+                dry_run=sip_dry_run,
+                consume_quota=False,
+            )
+            if not guard_result.allowed:
+                raise OutboundPolicyError(
+                    guard_result.rule_triggered or "sip_safety_blocked",
+                    status_code=403,
+                )
+
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+        hourly_used = await self.store.count_outbound_calls_since(cutoff)
         if hourly_used >= self.config.outbound.max_calls_per_hour:
             raise OutboundPolicyError("max_outbound_calls_per_hour_exceeded", status_code=429)
 
+        sip_hourly_used = 0
+        if route == "sip":
+            sip_hourly_used = await self.store.count_outbound_calls_since(cutoff, transport="sip")
+            if sip_hourly_used >= self.config.sip.max_calls_per_hour:
+                raise OutboundPolicyError("sip_max_calls_per_hour_exceeded", status_code=429)
+
+        transport_duration_limit = (
+            min(self.config.sip.max_duration_sec, self.config.outbound.max_call_duration_sec)
+            if route == "sip"
+            else self.config.outbound.max_call_duration_sec
+        )
         if max_duration_sec is None:
-            duration_limit = self.config.outbound.max_call_duration_sec
+            duration_limit = transport_duration_limit
         else:
             parsed_dur = int(max_duration_sec)
             if parsed_dur <= 0:
                 raise ValueError("max_duration_sec must be positive")
-            duration_limit = min(parsed_dur, self.config.outbound.max_call_duration_sec)
+            duration_limit = min(parsed_dur, transport_duration_limit)
 
         if eff_mode == "personal":
             intro_preview = (
@@ -1412,12 +1833,21 @@ class CallGateway:
         else:
             intro_preview = self.config.persona.outbound_intro
 
-        if dry_run:
-            return {
+        effective_dry_run = bool(dry_run) or (route == "sip" and bool(self.config.sip.dry_run))
+        if effective_dry_run:
+            plan_payload: dict[str, Any] = {
                 "dry_run": True,
                 "allowed": True,
                 "policy_reason": policy_reason,
                 "phone_number": norm_number,
+                "e164_number": e164_number,
+                "transport": route,
+                "route_reason": route_reason,
+                "language": eff_language,
+                "target_name": clean_target_name,
+                "ivr_mode": ivr_mode_norm,
+                "preset_digits": preset_list,
+                "whisper_instruction": whisper,
                 "persona_mode": eff_mode,
                 "caller_identity": clean_identity,
                 "purpose": purpose,
@@ -1427,21 +1857,72 @@ class CallGateway:
                 "hourly_limit": self.config.outbound.max_calls_per_hour,
                 "intro_preview": intro_preview,
             }
+            if route == "sip":
+                sip_plan = self.sip_transport.dry_run_plan(
+                    call_to=e164_number,
+                    room_name="(plan)",
+                    max_duration_sec=duration_limit,
+                    target_name=clean_target_name,
+                    language=eff_language,
+                )
+                sip_plan["safety_allowed"] = bool(guard_result and guard_result.allowed)
+                sip_plan["safety_reason"] = guard_result.reason if guard_result else ""
+                plan_payload["sip"] = sip_plan
+                plan_payload["country_hint"] = detected_country
+                plan_payload["sip_hourly_used"] = sip_hourly_used
+                plan_payload["sip_hourly_limit"] = self.config.sip.max_calls_per_hour
+            return plan_payload
+
+        if route == "android":
+            android_problem = await self._check_android_bridge_ready()
+            if android_problem:
+                raise OutboundPolicyError(android_problem, status_code=409)
+        else:
+            preflight = self.sip_transport.preflight()
+            if not (self.config.sip.enabled and preflight.get("configured")):
+                raise OutboundPolicyError("sip_not_configured", status_code=409)
 
         if self._active_call is not None or self._pending_outbound is not None:
             raise RuntimeError("Another call is already active or dialing")
 
         call_id = f"out-{uuid.uuid4().hex[:10]}"
+        room_name = f"call-{call_id}"
+
+        if route == "sip":
+            return await self._start_sip_outbound_call(
+                call_id=call_id,
+                room_name=room_name,
+                e164_number=e164_number,
+                purpose=purpose,
+                context=context,
+                max_duration_sec=duration_limit,
+                persona_mode=eff_mode,
+                caller_identity=clean_identity,
+                policy_reason=policy_reason,
+                route_reason=route_reason,
+                language=eff_language,
+                target_name=clean_target_name,
+                ivr_mode=ivr_mode_norm,
+                preset_digits=preset_list,
+                whisper_instruction=whisper,
+            )
+
         pending = PendingOutboundCall(
             call_id=call_id,
             phone_number=norm_number,
             purpose=purpose,
             context=context,
             max_duration_sec=duration_limit,
-            room_name=f"call-{call_id}",
+            room_name=room_name,
             persona_mode=eff_mode,
             caller_identity=clean_identity,
             policy_reason=policy_reason,
+            transport=route,
+            language=eff_language,
+            target_name=clean_target_name,
+            ivr_mode=ivr_mode_norm,
+            preset_digits=preset_list,
+            whisper_instruction=whisper,
         )
         self._pending_outbound = pending
         await self.store.create_call(
@@ -1449,11 +1930,15 @@ class CallGateway:
                 call_id=call_id,
                 direction="outbound",
                 remote_number=norm_number,
+                contact_name=clean_target_name,
                 purpose=purpose,
                 context=context,
                 status="dialing",
                 policy_reason=policy_reason,
                 room_name=pending.room_name,
+                transport=route,
+                language=eff_language,
+                target_name=clean_target_name,
             )
         )
         await self._cleanup_prewarm(delete_room=True)
@@ -1467,6 +1952,12 @@ class CallGateway:
             room_name=pending.room_name,
             persona_mode=eff_mode,
             caller_identity=clean_identity,
+            transport=route,
+            language=eff_language,
+            target_name=clean_target_name,
+            ivr_mode=ivr_mode_norm,
+            preset_digits=preset_list,
+            whisper_instruction=whisper,
         )
         try:
             dial_result = await self.phone.dial(norm_number)
@@ -1480,6 +1971,14 @@ class CallGateway:
             "call_id": call_id,
             "room_name": pending.room_name,
             "phone_number": norm_number,
+            "e164_number": e164_number,
+            "transport": route,
+            "route_reason": route_reason,
+            "language": eff_language,
+            "target_name": clean_target_name,
+            "ivr_mode": ivr_mode_norm,
+            "preset_digits": preset_list,
+            "whisper_instruction": whisper,
             "persona_mode": eff_mode,
             "caller_identity": clean_identity,
             "status": "dialing",
@@ -1488,6 +1987,17 @@ class CallGateway:
 
     async def hangup_current_call(self, *, end_reason: str = "hangup_requested") -> dict[str, Any]:
         self._cancel_ring_answer()
+        active_sip = self._active_call
+        if active_sip is not None and active_sip.transport == "sip":
+            await self._teardown_sip_call(active_sip, end_reason=end_reason)
+            return {
+                "ok": True,
+                "had_active_call": True,
+                "call_id": active_sip.call_id,
+                "transport": "sip",
+                "reason": end_reason,
+                "phone_response": {"ok": True, "transport": "sip"},
+            }
         had_pending = self._pending_outbound is not None or self._prewarm is not None
         if self._pending_outbound is not None:
             pending = self._pending_outbound
@@ -1651,6 +2161,10 @@ class CallGateway:
                     "contact_name": active.contact_name,
                     "purpose": active.purpose,
                     "room_name": active.room_name,
+                    "transport": active.transport,
+                    "language": active.language,
+                    "target_name": active.target_name,
+                    "sip_status": active.sip_status,
                     "elapsed_sec": round(time.monotonic() - active.started_monotonic, 2),
                     "max_duration_sec": active.max_duration_sec,
                     "audio_telemetry": {
@@ -1664,6 +2178,7 @@ class CallGateway:
             ),
             "inbound_policy": self.config.inbound.model_dump(),
             "outbound_policy": self.config.outbound.model_dump(),
+            "sip_policy": self.config.sip.model_dump(),
             "sms_policy": self.config.sms.model_dump(),
         }
 
@@ -1685,12 +2200,17 @@ class CallGateway:
         app = web.Application(middlewares=[_auth_middleware])
         app.router.add_get("/health", self._http_health)
         app.router.add_post("/calls/outbound", self._http_outbound)
+        app.router.add_post("/calls/fallback", self._http_fallback)
         app.router.add_get("/calls/status", self._http_status)
         app.router.add_post("/calls/hangup", self._http_hangup)
+        app.router.add_post("/calls/{call_id}/dtmf", self._http_dtmf)
+        app.router.add_post("/calls/{call_id}/whisper", self._http_whisper)
+        app.router.add_get("/calls/{call_id}/result", self._http_call_result)
         app.router.add_post("/calls/test-tone", self._http_test_tone)
         app.router.add_post("/calls/audio-params", self._http_audio_params)
         app.router.add_get("/calls/recent", self._http_recent)
         app.router.add_get("/calls/{call_id}", self._http_detail)
+        app.router.add_get("/policies", self._http_policies)
         app.router.add_get("/policy/inbound", self._http_get_policy)
         app.router.add_put("/policy/inbound", self._http_set_policy)
         app.router.add_get("/policy/outbound", self._http_get_outbound_policy)
@@ -1733,6 +2253,7 @@ class CallGateway:
                 "status": "ok",
                 "gateway": self.get_status_snapshot(),
                 "phone_bridge": phone_health,
+                "sip": self.sip_transport.preflight(),
             }
         )
 
@@ -1745,16 +2266,30 @@ class CallGateway:
             return web.json_response({"error": "JSON object required"}, status=400)
 
         phone_number = str(body.get("phone_number", "")).strip()
-        purpose = str(body.get("purpose", "")).strip()
+        purpose = str(body.get("purpose") or "").strip()
         context = str(body.get("context", "")).strip()
         max_duration_sec = body.get("max_duration_sec")
         persona_mode = body.get("persona_mode")
         caller_identity = str(body.get("caller_identity") or "").strip()
         dry_run = body.get("dry_run", False)
+        transport = body.get("transport", "auto")
+        language = body.get("language")
+        target_name = str(body.get("target_name") or "").strip()
+        ivr_mode = body.get("ivr_mode", "auto")
+        preset_digits = body.get("preset_digits")
+        whisper_instruction = str(body.get("whisper_instruction") or "").strip()
         if not phone_number or not purpose:
             return web.json_response({"error": "phone_number and purpose are required"}, status=400)
         if not isinstance(dry_run, bool):
             return web.json_response({"error": "dry_run must be a boolean"}, status=400)
+        if transport is not None and not isinstance(transport, str):
+            return web.json_response({"error": "transport must be a string"}, status=400)
+        if ivr_mode is not None and not isinstance(ivr_mode, str):
+            return web.json_response({"error": "ivr_mode must be a string"}, status=400)
+        if preset_digits is not None and not isinstance(preset_digits, list):
+            return web.json_response({"error": "preset_digits must be a list"}, status=400)
+        if language is not None and not isinstance(language, str):
+            return web.json_response({"error": "language must be a string"}, status=400)
         if max_duration_sec is not None and isinstance(max_duration_sec, bool):
             return web.json_response({"error": "max_duration_sec must be an integer"}, status=400)
         try:
@@ -1771,6 +2306,12 @@ class CallGateway:
                 persona_mode=persona_mode,
                 caller_identity=caller_identity,
                 dry_run=dry_run,
+                transport=transport or "auto",
+                language=language,
+                target_name=target_name,
+                ivr_mode=ivr_mode or "auto",
+                preset_digits=preset_digits,
+                whisper_instruction=whisper_instruction,
             )
             return web.json_response(res)
         except ValueError as exc:
@@ -1790,6 +2331,16 @@ class CallGateway:
         return web.json_response(self.get_status_snapshot())
 
     async def _http_hangup(self, request: web.Request) -> web.Response:
+        if request.can_read_body:
+            try:
+                body = await request.json()
+            except ValueError:
+                return web.json_response({"error": "invalid JSON"}, status=400)
+            if not isinstance(body, dict):
+                return web.json_response({"error": "JSON object required"}, status=400)
+            current = self._active_call or self._pending_outbound
+            if body.get("call_id") and body["call_id"] != getattr(current, "call_id", None):
+                return web.json_response({"ok": False, "error": "call_id_mismatch"}, status=409)
         res = await self.hangup_current_call(end_reason="http_api_hangup")
         return web.json_response(res)
 
@@ -1829,7 +2380,9 @@ class CallGateway:
         return web.json_response(updated.model_dump())
 
     async def _http_get_outbound_policy(self, request: web.Request) -> web.Response:
-        return web.json_response(self.config.outbound.model_dump())
+        payload = self.config.outbound.model_dump()
+        payload["sip"] = self.config.sip.model_dump()
+        return web.json_response(payload)
 
     async def _http_set_outbound_policy(self, request: web.Request) -> web.Response:
         try:
@@ -1840,7 +2393,13 @@ class CallGateway:
             return web.json_response({"error": "JSON object required"}, status=400)
 
         current = self.config.outbound.model_dump()
-        for key in ("mode", "max_calls_per_hour", "max_call_duration_sec", "default_persona_mode"):
+        for key in (
+            "mode",
+            "max_calls_per_hour",
+            "max_call_duration_sec",
+            "default_persona_mode",
+            "transport_default",
+        ):
             if key in body and body[key] is not None:
                 current[key] = body[key]
         for list_key in ("allowlist", "blocklist"):
@@ -1854,8 +2413,327 @@ class CallGateway:
             updated = OutboundConfig.model_validate(current)
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
+
+        updated_sip = self.config.sip
+        raw_sip = body.get("sip")
+        if raw_sip is not None:
+            if not isinstance(raw_sip, dict):
+                return web.json_response({"error": "sip must be a JSON object"}, status=400)
+            sip_data = self.config.sip.model_dump()
+            for key in (
+                "enabled",
+                "dry_run",
+                "max_duration_sec",
+                "max_calls_per_hour",
+                "allow_countries",
+                "allowlist",
+                "ringing_timeout_sec",
+            ):
+                if key in raw_sip and raw_sip[key] is not None:
+                    sip_data[key] = raw_sip[key]
+            try:
+                updated_sip = SipConfig.model_validate(sip_data)
+            except Exception as exc:
+                return web.json_response({"error": str(exc)}, status=400)
+
         self.config.outbound = updated
-        return web.json_response(updated.model_dump())
+        self.config.sip = updated_sip
+        if isinstance(self.sip_transport, SipTransport):
+            self.sip_transport.config = updated_sip
+        response_payload = updated.model_dump()
+        response_payload["sip"] = updated_sip.model_dump()
+        return web.json_response(response_payload)
+
+    async def _http_policies(self, request: web.Request) -> web.Response:
+        safety_policies = load_safety_policies()
+        countries = safety_policies.get("countries", {})
+        return web.json_response(
+            {
+                "inbound": self.config.inbound.model_dump(),
+                "outbound": {
+                    **self.config.outbound.model_dump(),
+                    "sip": self.config.sip.model_dump(),
+                },
+                "sms": self.config.sms.model_dump(),
+                "safety": {
+                    "global_emergency_numbers": safety_policies.get(
+                        "global_emergency_numbers", []
+                    ),
+                    "global_blocked_prefixes": safety_policies.get(
+                        "global_blocked_prefixes", []
+                    ),
+                    "countries": {
+                        code: {
+                            "label": cfg.get("label", code),
+                            "dial_code": cfg.get("dial_code", ""),
+                            "blocked_prefixes": cfg.get("blocked_prefixes", []),
+                            "max_short_code_len": cfg.get("max_short_code_len", 5),
+                        }
+                        for code, cfg in countries.items()
+                    },
+                    "default_max_duration_sec": safety_policies.get(
+                        "default_max_duration_sec", 180
+                    ),
+                    "default_max_calls_per_hour": safety_policies.get(
+                        "default_max_calls_per_hour", 10
+                    ),
+                    "auto_redial_allowed": safety_policies.get("auto_redial_allowed", False),
+                },
+                "personas": ["personal", "organization"],
+                "etiquette": list_etiquette_policies(),
+                "sip_ready": self.sip_transport.preflight(),
+            }
+        )
+
+    async def _http_call_result(self, request: web.Request) -> web.Response:
+        call_id = request.match_info["call_id"]
+        result = await self.store.get_call_result(call_id)
+        if result is None:
+            return web.json_response({"error": "call not found"}, status=404)
+        return web.json_response(result)
+
+    def _resolve_active_sip_call(self, call_id: str) -> tuple[ActiveCallContext | None, tuple[int, dict[str, Any]] | None]:
+        ctx = self._active_call
+        if ctx is None or ctx.closing:
+            return None, (404, {"ok": False, "error": "no_active_call", "call_id": call_id})
+        if call_id and ctx.call_id != call_id:
+            return None, (409, {"ok": False, "error": "call_id_mismatch", "call_id": call_id})
+        if ctx.transport != "sip":
+            return None, (
+                409,
+                {
+                    "ok": False,
+                    "error": "dtmf_not_supported_on_android",
+                    "call_id": call_id,
+                },
+            )
+        if ctx.status != "active":
+            return None, (409, {"ok": False, "error": "not_answered", "call_id": call_id})
+        return ctx, None
+
+    async def _http_dtmf(self, request: web.Request) -> web.Response:
+        call_id = request.match_info["call_id"]
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": f"invalid JSON: {exc}"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"ok": False, "error": "JSON object required"}, status=400)
+        digit = str(body.get("digit", "")).strip()
+        reason = str(body.get("reason", "manual")).strip() or "manual"
+        try:
+            code = dtmf_code_for_digit(digit)
+        except ValueError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+        ctx, error = self._resolve_active_sip_call(call_id)
+        if error is not None:
+            status_code, payload = error
+            return web.json_response(payload, status=status_code)
+        assert ctx is not None
+        payload = {
+            "type": "send_dtmf",
+            "call_id": ctx.call_id,
+            "digit": digit,
+            "code": code,
+            "reason": reason,
+        }
+        delivered = await self.sip_transport.send_control(ctx.room_name, payload)
+        return web.json_response(
+            {
+                "ok": delivered,
+                "call_id": ctx.call_id,
+                "transport": "sip",
+                "digit": digit,
+                "code": code,
+                "reason": reason,
+                "delivered": delivered,
+            }
+        )
+
+    async def _http_whisper(self, request: web.Request) -> web.Response:
+        call_id = request.match_info["call_id"]
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": f"invalid JSON: {exc}"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"ok": False, "error": "JSON object required"}, status=400)
+        instruction = str(body.get("instruction", "")).strip()
+        if not instruction:
+            return web.json_response({"ok": False, "error": "instruction is required"}, status=400)
+
+        ctx = self._active_call
+        if ctx is None or ctx.closing:
+            return web.json_response(
+                {"ok": False, "error": "no_active_call", "call_id": call_id}, status=404
+            )
+        if call_id and ctx.call_id != call_id:
+            return web.json_response(
+                {"ok": False, "error": "call_id_mismatch", "call_id": call_id}, status=409
+            )
+        payload = {
+            "type": "whisper_to_call",
+            "call_id": ctx.call_id,
+            "instruction": instruction,
+        }
+        if ctx.transport != "sip" or ctx.status != "active":
+            return web.json_response({"ok": False, "error": "active_sip_required"}, status=409)
+        delivered = await self.sip_transport.send_control(ctx.room_name, payload)
+        return web.json_response(
+            {
+                "ok": delivered,
+                "call_id": ctx.call_id,
+                "transport": ctx.transport,
+                "delivered": delivered,
+            }
+        )
+
+    async def _http_fallback(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return web.json_response({"error": f"invalid JSON: {exc}"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "JSON object required"}, status=400)
+        raw_targets = body.get("targets")
+        item = str(body.get("item") or "").strip()
+        if not isinstance(raw_targets, list) or not raw_targets or not item:
+            return web.json_response(
+                {"error": "targets (non-empty list) and item are required"}, status=400
+            )
+        caller_lang = str(body.get("caller_lang") or "ko-KR").strip() or "ko-KR"
+        dry_run = body.get("dry_run", True)
+        if not isinstance(dry_run, bool):
+            return web.json_response({"error": "dry_run must be a boolean"}, status=400)
+        transport = str(body.get("transport") or "auto").strip().lower()
+        if transport not in ("auto", "android", "sip"):
+            return web.json_response({"error": "transport must be auto|android|sip"}, status=400)
+
+        try:
+            targets = [StoreTarget.model_validate(t) for t in raw_targets]
+        except Exception as exc:
+            return web.json_response({"error": f"invalid target: {exc}"}, status=400)
+
+        numbers = [normalize_e164(target.phone_number) for target in targets]
+        if len(set(numbers)) != len(numbers):
+            return web.json_response({"error": "duplicate_target"}, status=400)
+        for target, number in zip(targets, numbers):
+            if "lang" not in target.model_fields_set:
+                target.lang = resolve_language(None, number)
+            if dry_run:
+                try:
+                    await self.initiate_outbound_call(
+                        phone_number=target.phone_number, purpose=item, dry_run=True,
+                        transport=transport, preset_digits=target.preset_digits,
+                    )
+                except (OutboundPolicyError, ValueError) as exc:
+                    return web.json_response({"error": str(exc)}, status=400)
+            elif self.config.sip.dry_run and route_transport(
+                target.phone_number, requested=transport, default=self.config.outbound.transport_default
+            )[0] == "sip":
+                return web.json_response({"error": "sip_dry_run_required"}, status=409)
+
+        guard = PreDialGuard(
+            allowlist=self.config.sip.allowlist,
+            max_duration_sec=self.config.sip.max_duration_sec,
+            max_calls_per_hour=self.config.sip.max_calls_per_hour,
+        )
+
+        if dry_run:
+            result: ComparisonResult = await check_inventory_fallback_async(
+                targets,
+                item,
+                caller_lang=caller_lang,
+                dry_run=True,
+                guard=guard,
+                call_fn=None,
+            )
+            return web.json_response(result.model_dump())
+
+        async def _live_call(
+            target: StoreTarget,
+            call_item: str,
+            lang: str,
+            _dry_run_flag: bool,
+        ) -> Any:
+            try:
+                started = await self.initiate_outbound_call(
+                    phone_number=target.phone_number,
+                    purpose=call_item,
+                    dry_run=False,
+                    transport=transport,
+                    language=target.lang,
+                    target_name=target.name,
+                    ivr_mode=target.ivr_mode.value,
+                    preset_digits=list(target.preset_digits),
+                )
+            except (OutboundPolicyError, ValueError, RuntimeError) as exc:
+                return CallResult(
+                    call_id="",
+                    target_name=target.name,
+                    target_number=target.phone_number,
+                    lang=target.lang,
+                    item=call_item,
+                    dry_run=False,
+                    status=InquiryStatus.UNCERTAIN,
+                    confidence=0.0,
+                    follow_up_needed=True,
+                    error=str(exc),
+                )
+            if started.get("dry_run"):
+                return CallResult(call_id="", target_number=target.phone_number, dry_run=True,
+                                  status=InquiryStatus.UNCERTAIN, confidence=0, error="dry_run")
+            call_id = started["call_id"]
+            wait_seconds = self.config.outbound.max_call_duration_sec + self.config.sip.ringing_timeout_sec + 30
+            deadline = time.monotonic() + wait_seconds
+            record = None
+            while time.monotonic() < deadline:
+                record = await self.store.get_call(call_id)
+                if record is not None and record.status in (
+                    "completed",
+                    "failed",
+                    "timed_out",
+                    "canceled",
+                    "dial_failed",
+                ) and getattr(self._active_call, "call_id", None) != call_id:
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                current = self._active_call or self._pending_outbound
+                if current is not None and current.call_id == call_id:
+                    await self.hangup_current_call(end_reason="max_duration_timeout")
+                return CallResult(call_id=call_id, target_number=target.phone_number, dry_run=False,
+                                  status=InquiryStatus.UNCERTAIN, confidence=0, error="call_timeout")
+            result_status = (record.result_status if record is not None else "") or "uncertain"
+            try:
+                status_enum = InquiryStatus(result_status)
+            except ValueError:
+                status_enum = InquiryStatus.UNCERTAIN
+            return CallResult(
+                call_id=call_id,
+                target_name=target.name,
+                target_number=target.phone_number,
+                lang=target.lang,
+                item=call_item,
+                dry_run=False,
+                status=status_enum,
+                confidence=0.8 if status_enum != InquiryStatus.UNCERTAIN else 0.3,
+                evidence_quote=record.evidence_quote if record is not None else None,
+                follow_up_needed=status_enum == InquiryStatus.UNCERTAIN,
+                sip_status=record.sip_status if record is not None else None,
+                error="canceled" if record.status == "canceled" else None,
+            )
+
+        result = await check_inventory_fallback_async(
+            targets,
+            item,
+            caller_lang=caller_lang,
+            dry_run=False,
+            guard=guard,
+            call_fn=_live_call,
+        )
+        return web.json_response(result.model_dump())
 
     async def _http_sms_send(self, request: web.Request) -> web.Response:
         try:

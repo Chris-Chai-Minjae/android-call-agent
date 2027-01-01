@@ -7,11 +7,15 @@ from typing import Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from .safety import DEFAULT_MAX_DURATION_SEC
 
 InboundMode = Literal["disabled", "whitelist", "non_contacts", "all"]
 OutboundMode = Literal["disabled", "whitelist", "all"]
 PersonaMode = Literal["organization", "personal"]
+TransportMode = Literal["auto", "android", "sip"]
+TransportKind = Literal["android", "sip"]
 SamsungUplinkMode = Literal["translation_tx_mute", "screen_call", "plain"]
 DownlinkChannelMode = Literal["auto_rx", "left", "right", "mix"]
 DownlinkEchoSuppressMode = Literal["mute_during_uplink", "attenuate", "off"]
@@ -39,6 +43,7 @@ class InboundConfig(BaseModel):
     blocklist: list[str] = Field(default_factory=list)
     ring_delay_sec: float = Field(default=3.0, ge=0.0, le=30.0)
     max_call_duration_sec: int = Field(default=300, ge=15, le=3600)
+    sip_enabled: bool = False
 
 
 class OutboundConfig(BaseModel):
@@ -49,6 +54,42 @@ class OutboundConfig(BaseModel):
     max_call_duration_sec: int = Field(default=300, ge=15, le=3600)
     block_emergency_and_paid: bool = True
     default_persona_mode: PersonaMode = "organization"
+    transport_default: TransportMode = "auto"
+
+
+class SipConfig(BaseModel):
+    """LiveKit SIP outbound (Twilio Elastic SIP) transport configuration."""
+
+    enabled: bool = False
+    dry_run: bool = True
+    outbound_trunk_id_env: str = "LIVEKIT_SIP_OUTBOUND_TRUNK_ID"
+    outbound_trunk_id_fallback_envs: list[str] = Field(
+        default_factory=lambda: ["SIP_OUTBOUND_TRUNK_ID"]
+    )
+    caller_number_env: str = "SIP_CALLER_NUMBER"
+    caller_number_fallback_envs: list[str] = Field(
+        default_factory=lambda: ["CALLER_NUMBER", "TWILIO_FROM_NUMBER"]
+    )
+    max_duration_sec: int = Field(default=DEFAULT_MAX_DURATION_SEC, ge=15, le=3600)
+    max_calls_per_hour: int = Field(default=10, ge=1, le=200)
+    allow_countries: list[str] = Field(default_factory=lambda: ["US", "JP"])
+    allowlist: list[str] = Field(default_factory=list)
+    ringing_timeout_sec: int = Field(default=30, ge=5, le=120)
+
+    @field_validator("allow_countries")
+    @classmethod
+    def normalize_countries(cls, values: list[str]) -> list[str]:
+        return [value.strip().upper() for value in values if value.strip()]
+
+    @field_validator("allowlist")
+    @classmethod
+    def normalize_allowlist(cls, values: list[str]) -> list[str]:
+        return [normalize_e164(value) for value in values if value.strip()]
+
+    @field_validator("max_duration_sec")
+    @classmethod
+    def clamp_duration(cls, seconds: int) -> int:
+        return min(seconds, DEFAULT_MAX_DURATION_SEC)
 
 
 class PersonalPersonaConfig(BaseModel):
@@ -290,6 +331,7 @@ class NotifierConfig(BaseModel):
 class AppConfig(BaseModel):
     inbound: InboundConfig = Field(default_factory=InboundConfig)
     outbound: OutboundConfig = Field(default_factory=OutboundConfig)
+    sip: SipConfig = Field(default_factory=SipConfig)
     sms: SmsConfig = Field(default_factory=SmsConfig)
     persona: PersonaConfig = Field(default_factory=PersonaConfig)
     personal_persona: PersonalPersonaConfig = Field(default_factory=PersonalPersonaConfig)
@@ -308,16 +350,104 @@ def normalize_phone_number(raw: str | None) -> str:
     cleaned = re.sub(r"[\s\-().]", "", raw.strip())
     if not cleaned:
         return ""
+    if cleaned.startswith("0082"):
+        cleaned = "+" + cleaned[2:]
     if cleaned.startswith("+82"):
         rest = re.sub(r"\D", "", cleaned[3:])
         if not rest:
             return ""
-        return rest if rest.startswith("0") else f"0{rest}"
+        return rest if rest.startswith("0") or re.fullmatch(r"1[568]\d{6}", rest) else f"0{rest}"
     digits = re.sub(r"\D", "", cleaned)
     if digits.startswith("82") and len(digits) >= 10:
         rest = digits[2:]
-        return rest if rest.startswith("0") else f"0{rest}"
+        return rest if rest.startswith("0") or re.fullmatch(r"1[568]\d{6}", rest) else f"0{rest}"
     return digits or cleaned
+
+
+def normalize_e164(raw: str | None) -> str:
+    """Normalize a phone number into E.164-like form (`+<digits>`) for routing/dialing.
+
+    Korean domestic formats (`010...`, `02...`, `031...`) are mapped to `+82...`.
+    Short codes / emergency numbers stay as bare digits.
+    """
+    if not raw:
+        return ""
+    cleaned = re.sub(r"[\s\-().]", "", raw.strip())
+    if not cleaned:
+        return ""
+    if cleaned.startswith("+"):
+        digits = re.sub(r"\D", "", cleaned)
+        return f"+{digits}" if digits else ""
+    digits = re.sub(r"\D", "", cleaned)
+    if not digits:
+        return ""
+    # Korean carrier selection precedes the international country code.
+    for carrier in ("00700", "001", "002"):
+        if digits.startswith(carrier) and len(digits) >= len(carrier) + 10:
+            # A standard 00 + NANP number has exactly 13 digits.
+            if carrier == "001" and len(digits) == 13 and not re.match(r"001[\s.-]", raw.strip()):
+                break
+            return "+" + digits[len(carrier):]
+    if digits.startswith("00") and len(digits) > 4:
+        return f"+{digits[2:]}"
+    if digits.startswith("011") and len(digits) >= 12:
+        return f"+{digits[3:]}"
+    if digits.startswith("82") and len(digits) >= 10:
+        return f"+{digits}"
+    if digits.startswith("0"):
+        return f"+82{digits[1:]}"
+    if re.fullmatch(r"1[568]\d{6}", digits):
+        return f"+82{digits}"
+    return digits
+
+
+def route_transport(
+    raw_number: str,
+    *,
+    requested: str = "auto",
+    default: str = "auto",
+) -> tuple[TransportKind, str]:
+    """Choose the transport (`android` | `sip`) for an outbound number.
+
+    Explicit `android`/`sip` always wins (caller override). Otherwise `default` applies
+    when it is explicit. In `auto`, Korean numbers (domestic notation or `+82`) route to
+    `android`; other international E.164 numbers route to `sip`.
+    """
+    req = (requested or "auto").strip().lower()
+    if req in ("android", "sip"):
+        return req, "explicit_override"  # type: ignore[return-value]
+    dflt = (default or "auto").strip().lower()
+    if dflt in ("android", "sip"):
+        return dflt, "policy_default"  # type: ignore[return-value]
+    e164 = normalize_e164(raw_number)
+    if e164.startswith("+82"):
+        return "android", "auto_kr_android"
+    if e164.startswith("+") and len(e164) > 2:
+        return "sip", "auto_intl_sip"
+    return "android", "auto_domestic_android"
+
+
+def resolve_language(language: str | None, e164_number: str) -> str:
+    """Resolve BCP-47 language tag from explicit value or target country code."""
+    if language and language.strip():
+        raw = language.strip().replace("_", "-").lower()
+        mapping = {"ko": "ko-KR", "ko-kr": "ko-KR", "ja": "ja-JP", "ja-jp": "ja-JP", "en": "en-US", "en-us": "en-US"}
+        return mapping.get(raw, language.strip())
+    if e164_number.startswith("+81"):
+        return "ja-JP"
+    if e164_number.startswith("+1"):
+        return "en-US"
+    return "ko-KR"
+
+
+def transcription_language_for(language: str | None) -> str:
+    """Return the 2-letter transcription/STT language code (defaults to `ko`)."""
+    if not language:
+        return "ko"
+    prefix = language.strip().replace("_", "-").lower()[:2]
+    if prefix in ("ko", "ja", "en"):
+        return prefix
+    return "ko"
 
 
 def should_answer_inbound(

@@ -1,6 +1,6 @@
 # Android Call Agent 상세 설치·운영 매뉴얼
 
-이 문서는 루팅된 삼성 Android(12~14) 단말과 Python LiveKit 에이전트를 연결해 **한국어 AI 전화 응대 + SMS/LMS/채팅+(RCS) 자동 응대** 시스템을 처음부터 구축·운영하는 방법을 단계별로 안내합니다.
+국내 Android SIM과 해외 SIP 발신을 함께 설정하고 운영하는 방법을 설명합니다.
 
 > 웹 버전 소개 및 단계별 가이드: [GitHub Pages](https://chris-chai-minjae.github.io/android-call-agent/) · [설치·운영 가이드 (한국어)](https://chris-chai-minjae.github.io/android-call-agent/guide.html) · [Setup Guide (English)](https://chris-chai-minjae.github.io/android-call-agent/guide.en.html)
 
@@ -19,7 +19,31 @@
 
 ## 1. 개요 및 아키텍처 다이어그램
 
-본 시스템은 별도 VoIP SIP 트렁크 없이 **실제 유심이 꽂힌 루팅된 삼성 Android(12~14, Magisk root) 기기**를 오디오·통신 브리지로 활용합니다.
+`call-agent` 워커 하나와 게이트웨이 하나가 두 발신 경로를 처리합니다. 통화 이력은 같은 SQLite DB에 저장하며 MCP 서버 하나에서 19종 도구를 제공합니다.
+
+| `transport=auto` 입력 | 발신 경로 |
+|---|---|
+| 국내 번호(`010`, `1588-XXXX`, `+82`) | `android` · Android SIM 브리지 |
+| 한국 외 E.164 번호(`+1`, `+81` 등) | `sip` · LiveKit Cloud의 `CreateSIPParticipant`와 Twilio Elastic SIP 트렁크 |
+
+**해외 SIP 전용 운영에는 Android 기기와 루팅이 필요 없습니다.** `bridge.auto_adb_forward: false`로 설정해 ADB 실행을 끄세요. 기본값은 `outbound.mode: disabled`, `sip.enabled: false`, `sip.dry_run: true`입니다. SIP의 모의 발신 설정은 Android 발신에 적용되지 않습니다.
+
+국내 수신 감지·수락·거절과 발신 제어는 기본 전화 앱(`InCallService`)이나 ADB shell(`uid 2000`)로 비루팅 구현이 가능합니다. 권한과 기종에 따라 동작이 달라집니다. 이 저장소의 디지털 양방향 통화 음성(RX `VOICE_DOWNLINK`/`VOICE_CALL`, TX `VOICE_TX`/삼성 DSP), 삼성 채팅+ 수신, 재부팅 후 24시간 무인 복구는 Magisk `uid 0` 브리지 기준입니다. 비루팅 실통화는 검증하지 않았습니다.
+
+`PreDialGuard`가 발신을 검사하고 `IvrNavigator`가 ARS 메뉴를 처리합니다. `HoldDetector`는 대기를 감지하고 `EtiquetteGate`는 끝인사를 확인합니다. EvidenceExtractor(`extract_evidence`)는 근거가 부족하면 확정 응답을 내지 않습니다(fail-closed). [voice-inquiry-mcp의 MIT 출처와 라이선스](THIRD_PARTY_NOTICES.md)를 참고하세요.
+
+기존 13종에 다음 6종이 추가됩니다. `send_dtmf`, `whisper_to_call`, `get_call_result`, `check_inventory_fallback`, `list_policies`, `cancel_call`
+
+### SIP 전용 설정과 모의 발신
+
+1. `config.example.yaml`을 `config.yaml`로 복사합니다. `bridge.auto_adb_forward`를 `false`로 두고 LiveKit Cloud 환경 변수를 설정합니다. Android 빌드와 Magisk 설치는 건너뜁니다.
+2. `deploy/sip.env.example`을 서버의 `/etc/call-agent/sip.env`에 권한 `600`으로 복사합니다. Twilio Elastic SIP에 연결한 LiveKit 발신 트렁크 ID와 발신자 번호는 서버에만 입력합니다. 게이트웨이와 워커의 systemd 유닛이 이 파일을 읽습니다.
+3. 미리보기에도 공통 발신 정책이 적용됩니다. `outbound.mode`를 `whitelist`로 설정하고 `outbound.allowlist`에 테스트 번호만 넣습니다. `sip.dry_run: true`를 유지한 채 MCP `make_call`에 같은 번호와 `dry_run=True`를 전달해 경로와 언어를 확인합니다.
+4. 실제 SIP 발신에는 `sip.enabled: true`, `sip.dry_run: false`, 허용 국가(기본 US·JP), `sip.allowlist`에 등록된 번호가 필요합니다. Android 브리지 장애 시 SIP로 자동 재발신하지 않습니다.
+
+### 국내 Android SIM 구성
+
+아래 그림과 단말 준비 절차는 국내 경로에 적용됩니다.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -275,7 +299,7 @@ uv run call-agent calls --limit 10
 
 ### 5.1 공유기 DHCP 고정 IP 설정
 1. 스마트폰을 운영용 Wi-Fi에 연결합니다.
-2. 공유기 관리 페이지(DHCP 고정 할당)에서 단말 MAC 주소에 고정 사설 IP(예: `192.168.0.100`)를 할당합니다.
+2. 공유기 관리 페이지(DHCP 고정 할당)에서 단말 MAC 주소에 고정 사설 IP(예: `192.0.2.100`)를 할당합니다.
 
 ### 5.2 브리지 LAN 인증 토큰 생성 (필수)
 
@@ -331,7 +355,7 @@ cd /opt/call-agent && sudo -u call-agent uv sync --no-dev
 
 # 3) 설정 및 비밀값 파일 배치
 sudo cp deploy/config.lxc.example.yaml /etc/call-agent/config.yaml
-# /etc/call-agent/config.yaml에서 bridge.host를 단말 고정 IP(예: "192.168.0.100")로 수정,
+# /etc/call-agent/config.yaml에서 bridge.host를 단말 고정 IP(예: "192.0.2.100")로 수정,
 # auto_adb_forward: false 유지, persona 커스터마이징
 
 # /etc/call-agent/livekit.env 작성 (chmod 600, chown call-agent:call-agent)
